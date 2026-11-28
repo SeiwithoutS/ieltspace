@@ -12,6 +12,17 @@ export interface HighlightNote {
 }
 export type HighlightId = "h1" | "h2" | "h3";
 
+/** Một đoạn Người học đã tô trong bài đọc, định vị theo vị trí ký tự trong đoạn văn. */
+export interface PassageHighlight {
+  id: string;
+  section: number;
+  para: number;
+  start: number;
+  end: number;
+  color: string;
+  note: string;
+}
+
 /** Tiến độ bài Speaking để vào lại bài (bản ghi nằm trong IndexedDB, không nằm ở đây). */
 export interface SpeakingProgress {
   /** Mã lượt làm, một phần khóa bản ghi trong IndexedDB. */
@@ -57,6 +68,12 @@ export interface AttemptState {
   vol?: number;
   speaking?: SpeakingProgress;
   writing?: WritingProgress;
+  /** Reading: các đoạn đã tô. */
+  highlights?: PassageHighlight[];
+  /** Listening: section đang phát và giây đã nghe, để vào lại bài không phát từ đầu. */
+  audio?: { section: number; pos: number };
+  /** Reading/Listening: mã lượt do client đặt, để nộp lại không tạo lượt thứ hai. */
+  submitId?: string;
 }
 export interface Snapshot {
   state: AttemptState | undefined;
@@ -80,6 +97,8 @@ export interface Snapshot {
     /** Bài làm thử với đề mẫu: chỉ làm cục bộ, không có lượt trên máy chủ. */
     | { status: "local"; answered: number }
   >;
+  /** Reading/Listening với đề thật: nộp lên máy chủ để chấm, trả mã kết quả. */
+  submit?: (input: { elapsedSeconds: number }) => Promise<string>;
   /** Speaking và Writing, "Không lưu": xóa lượt trên máy chủ (lỗi mạng thì xếp hàng xóa sau). */
   cancel?: () => Promise<void>;
 }
@@ -104,6 +123,8 @@ export interface ScreenProps {
   onExit?: () => void;
   onSubmit?: () => void;
   onSnapshot?: (snapshot: Snapshot) => void;
+  /** Reading/Listening: mốc tự lưu nháp gần nhất (ms). */
+  savedAt?: number;
   accent?: string;
   coChu?: number;
   toi?: boolean;

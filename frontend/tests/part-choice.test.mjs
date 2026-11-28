@@ -25,8 +25,8 @@ test("Speaking chỉ dựng các Part đã chọn và thanh Part phản ánh đ�
 });
 
 test("mức trần Reading tính theo số passage thật được làm", () => {
-  assert.equal(READING_PLAYABLE_PASSAGES, 1);
-  assert.equal(runnableCount(3, READING_PLAYABLE_PASSAGES), 1);
+  assert.equal(READING_PLAYABLE_PASSAGES, 3);
+  assert.equal(runnableCount(3, READING_PLAYABLE_PASSAGES), 3);
   assert.equal(runnableCount(3), 3);
   assert.equal(runnableCount(0), 1);
   const cfg = (n) => getTimeLimitConfig({ skill: "reading", mode: "practice", sectionCount: n });

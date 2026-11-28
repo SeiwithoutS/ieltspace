@@ -12,6 +12,9 @@ import {
 } from './attempts.schemas.js';
 import { createAttemptsService, type AttemptsDeps } from './attempts.service.js';
 import { createGradingService } from '../grading/grading.service.js';
+import { findPublishedLrExam } from './lr-content.repository.js';
+import { toLearnerLrExam } from './lr-content.js';
+import { readLrResult, submitLrAttempt, submitLrSchema } from './lr-attempts.service.js';
 
 function parse<T>(schema: ZodType<T>, value: unknown, code = 'VALIDATION_ERROR'): T {
   const result = schema.safeParse(value);
@@ -29,9 +32,9 @@ export function createAttemptsRouter(deps?: Partial<AttemptsDeps>, db: typeof pr
     imageUrl: deps?.imageUrl ?? ((path) => publicUrl(path) || null),
   });
   const router = Router();
-  router.use('/skill-attempts', (_req, res, next) => { res.setHeader('Cache-Control', 'no-store'); next(); });
-  router.use(['/skill-attempts', '/exam-skills'], requireAuth, requireRole('LEARNER'));
-  router.use('/skill-attempts', (req, _res, next) => {
+  router.use(['/skill-attempts', '/lr-attempts'], (_req, res, next) => { res.setHeader('Cache-Control', 'no-store'); next(); });
+  router.use(['/skill-attempts', '/lr-attempts', '/exam-skills'], requireAuth, requireRole('LEARNER'));
+  router.use(['/skill-attempts', '/lr-attempts'], (req, _res, next) => {
     if (req.method !== 'GET' && req.headers.origin !== env.FRONTEND_ORIGIN) {
       return next(new HttpError(403, 'INVALID_ORIGIN', 'Nguồn gửi yêu cầu không được phép.'));
     }
@@ -49,6 +52,26 @@ export function createAttemptsRouter(deps?: Partial<AttemptsDeps>, db: typeof pr
     const { examSkillId } = parse(examSkillParamSchema, req.params, 'EXAM_SKILL_NOT_FOUND');
     res.setHeader('Cache-Control', 'no-store');
     res.json(await service.getWritingContent(examSkillId));
+  }));
+
+  // Đề Listening/Reading để làm bài: không kèm đáp án (xem lr-content.ts).
+  for (const skill of ['LISTENING', 'READING'] as const) {
+    router.get(`/exam-skills/:examSkillId/${skill.toLowerCase()}`, asyncHandler(async (req, res) => {
+      const { examSkillId } = parse(examSkillParamSchema, req.params, 'EXAM_SKILL_NOT_FOUND');
+      const rows = await findPublishedLrExam(db, examSkillId, skill);
+      if (!rows) throw new HttpError(404, 'EXAM_SKILL_NOT_FOUND', 'Đề không tồn tại hoặc chưa được đăng.');
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(toLearnerLrExam(skill, rows, (path) => publicUrl(path) || null));
+    }));
+  }
+
+  router.post('/lr-attempts', asyncHandler(async (req, res) => {
+    const result = await submitLrAttempt(db, uid(req), parse(submitLrSchema, req.body));
+    res.status(result.created ? 201 : 200).json({ id: result.id });
+  }));
+
+  router.get('/lr-attempts/:id', asyncHandler(async (req, res) => {
+    res.json(await readLrResult(db, uid(req), parse(idParamSchema, req.params, 'ATTEMPT_NOT_FOUND').id));
   }));
 
   router.post('/skill-attempts', asyncHandler(async (req, res) => {

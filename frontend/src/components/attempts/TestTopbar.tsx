@@ -30,6 +30,68 @@ interface TopbarProps extends TopbarState {
   setPanelOpen?: (v: boolean) => void;
   setFont?: (v: number) => void;
   setDark?: (v: boolean) => void;
+  /** Mốc tự lưu gần nhất (ms). Không truyền thì ẩn nhãn lưu. */
+  savedAt?: number;
+  offline?: boolean;
+  /** Báo màu highlight đã chọn cho trang làm bài. */
+  setColor?: (id: string) => void;
+}
+/** Nhãn tự lưu theo canvas; Reading chỉ hiện giờ để chừa chỗ cho cụm công cụ. */
+function SaveStatus({
+  savedAt,
+  offline,
+  compact,
+  dark,
+}: {
+  savedAt: number;
+  offline: boolean;
+  compact: boolean;
+  dark: boolean;
+}) {
+  const time = new Date(savedAt).toLocaleTimeString("vi-VN", {
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Asia/Ho_Chi_Minh",
+  });
+  const label = offline
+    ? "Mất kết nối, đang lưu trên máy"
+    : "Đã tự lưu " + time;
+  const tone = offline
+    ? dark
+      ? { background: "#5C4A14", color: "#F1F2F4", borderColor: "#5C4A14" }
+      : { background: "#FBEDBF", color: "#7A5A0E", borderColor: "#E0B323" }
+    : dark
+      ? { background: "#292A2E", color: "#B2B3B9", borderColor: "#46474D" }
+      : { background: "#F3F0EA", color: "#706473", borderColor: "#D6D4D0" };
+  return (
+    <span
+      role="status"
+      aria-label={label}
+      className="box-border inline-flex h-[30px] items-center gap-1.5 whitespace-nowrap rounded-full border-[1.5px] border-solid px-3 text-[13px] font-semibold"
+      style={tone}
+    >
+      <svg
+        width="14"
+        height="14"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path
+          d={
+            offline
+              ? "M2 8.8a15 15 0 0 1 4-2.4M22 8.8a15 15 0 0 0-8-3.7M5 12.9a10 10 0 0 1 3.5-2M19 12.9a10 10 0 0 0-2-1.6M8.5 16.4a5 5 0 0 1 7 0M12 20h.01M3 3l18 18"
+              : "M5 12.5l4.5 4.5L19 7"
+          }
+        />
+      </svg>
+      {compact && !offline ? time : label}
+    </span>
+  );
 }
 class TestTopbar extends React.Component<TopbarProps, TopbarState> {
   renderVals() {
@@ -50,7 +112,9 @@ class TestTopbar extends React.Component<TopbarProps, TopbarState> {
     const dark = P.setDark ? !!P.dark : (S.dark ?? P.dark ?? false);
     const menuOpen = S.menuOpen == null ? !!P.menuOpen : S.menuOpen;
     const colorOpen = !!S.colorOpen;
-    const colorId = S.colorId || "vang";
+    const colorId = P.setColor
+      ? (P.colorId ?? "vang")
+      : (S.colorId ?? P.colorId ?? "vang");
     const cur =
       highlightColors.filter(function (c) {
         return c.id === colorId;
@@ -153,6 +217,7 @@ class TestTopbar extends React.Component<TopbarProps, TopbarState> {
               : "1.5px solid transparent",
           pick: function () {
             self.setState({ colorId: c.id, colorOpen: false });
+            P.setColor?.(c.id);
             P.setTool
               ? P.setTool("highlight")
               : self.setState({ tool: "highlight" });
@@ -287,6 +352,14 @@ class TestTopbar extends React.Component<TopbarProps, TopbarState> {
               </span>
             </div>
             <div className="ml-auto flex flex-wrap items-center [gap:10px]">
+              {this.props.savedAt ? (
+                <SaveStatus
+                  savedAt={this.props.savedAt}
+                  offline={!!this.props.offline}
+                  compact={v.isReading}
+                  dark={!!this.props.dark}
+                />
+              ) : null}
               <span
                 role="timer"
                 aria-label={v.timeAria}

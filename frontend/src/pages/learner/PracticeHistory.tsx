@@ -2,11 +2,11 @@ import { useRef, type KeyboardEvent } from 'react';
 import { useAccount } from '../../lib/auth/account';
 import { navigate } from '../../lib/auth/auth';
 import type { ResultGroup } from '../../lib/learner/study-overview';
-import StudyResults from '../../components/learner/StudyResults';
+import '../../components/learner/learner-study.css';
+import LrHistory from '../results/LrHistory';
 import LearnerHeader from '../../components/navigation/LearnerHeader';
 import PageLink from '../../components/navigation/PageLink';
 import MyWS from '../results/MyWS';
-import '../../components/learner/learner-study.css';
 
 const tabs = [
   { group: 'LR', name: 'Listening & Reading' },
@@ -54,7 +54,7 @@ export default function PracticeHistory({ historyGroup = 'LR' }: { historyGroup?
         tabIndex={group === historyGroup ? 0 : -1} hidden={group !== historyGroup}>
         {group === historyGroup && (group === 'WS'
           ? <MyWS key={id} />
-          : <StudyResults key={id} />)}
+          : <LrHistory key={id} />)}
       </div>)}
     </main>
   </div>;

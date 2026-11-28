@@ -1,0 +1,94 @@
+/* Bảng màu màn làm bài Listening/Reading, lấy nguyên từ canvas ReadingTest và ListeningTest. */
+.lr-screen {
+  --lr-bg: #fcfbf7;
+  --lr-page: #faf9f5;
+  --lr-card: #ffffff;
+  --lr-line: #d6d4d0;
+  --lr-ink: #352637;
+  --lr-muted: #706473;
+  --lr-sub: #4b3d4d;
+  --lr-soft: #f3f0ea;
+  --lr-note: #f3f0ea;
+  --lr-link: #2963cc;
+  --lr-sel: #e3ecfd;
+  --lr-divider: #e6e4e0;
+  --lr-opt: #e6e4e0;
+  --lr-input: #8e8392;
+  --lr-chip-bg: #dde8fc;
+  --lr-chip-fg: #2a55b8;
+  --lr-play-bg: #352637;
+  --lr-play-fg: #ffffff;
+  --lr-flag-bg: #fbdcd3;
+  --lr-flag-fg: #a12a2a;
+  --lr-flag-line: #f1b3a3;
+  color: var(--lr-ink);
+  background: var(--lr-bg);
+  font-size: 15px;
+  line-height: 1.6;
+}
+.lr-screen[data-dark="true"] {
+  --lr-bg: #202125;
+  --lr-page: #202125;
+  --lr-card: #292a2e;
+  --lr-line: #46474d;
+  --lr-ink: #f1f2f4;
+  --lr-muted: #b2b3b9;
+  --lr-sub: #b2b3b9;
+  --lr-soft: #292a2e;
+  --lr-note: #33343a;
+  --lr-link: #8db0f7;
+  --lr-sel: #24395e;
+  --lr-divider: #3a3b40;
+  --lr-opt: #46474d;
+  --lr-input: #46474d;
+  --lr-chip-bg: #24395e;
+  --lr-chip-fg: #8db0f7;
+  --lr-play-bg: #f1f2f4;
+  --lr-play-fg: #202125;
+  --lr-flag-bg: #5a2735;
+  --lr-flag-fg: #f1f2f4;
+  --lr-flag-line: #d2577a;
+}
+.lr-screen input[type="radio"],
+.lr-screen input[type="checkbox"] {
+  accent-color: #2963cc;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  flex: 0 0 18px;
+  cursor: pointer;
+}
+.lr-screen input[type="range"] {
+  accent-color: #2963cc;
+  cursor: pointer;
+}
+.lr-card {
+  border: 1.5px solid var(--lr-line);
+  border-radius: 22px;
+  background: var(--lr-card);
+  box-shadow:
+    0 1px 2px rgba(53, 38, 55, 0.04),
+    0 6px 16px rgba(53, 38, 55, 0.07);
+}
+.lr-field {
+  height: 36px;
+  box-sizing: border-box;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1.5px solid var(--lr-input);
+  background: var(--lr-card);
+  color: var(--lr-ink);
+  font: inherit;
+  max-width: 100%;
+}
+.lr-overline {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--lr-muted);
+}
+.lr-rsz:hover .lr-grip,
+.lr-rsz:focus-visible .lr-grip {
+  opacity: 1;
+}

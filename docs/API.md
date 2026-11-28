@@ -275,3 +275,13 @@ Backend hiện chỉ mount health và Auth. Bảng này xác định quyền và
 | Gửi yêu cầu chấm | Người học sở hữu bài, lượt và trạng thái hợp lệ | Ghi yêu cầu, lượt và hạn trong một transaction. BR-REQUEST-001. |
 | Công bố kết quả | Giáo viên được giao còn quyền và yêu cầu đang ASSIGNED | Một phiếu công bố, cập nhật hạn lưu cùng transaction. BR-REVIEW-001/002. |
 | Nhập XLSX | Quản lý, đúng đề, kỹ năng, phiên bản nháp | Trả lỗi theo vị trí, chống trùng bằng request_key. BR-IMPORT-001. |
+
+## Làm bài Listening và Reading (28/11/2026)
+
+Gắn dưới `/api/learner`, yêu cầu vai trò Người học.
+
+| Endpoint | Mô tả |
+|---|---|
+| `GET /exam-skills/:id/listening`, `GET /exam-skills/:id/reading` | Đề đã đăng, không có đáp án, giải thích, bằng chứng, transcript. |
+| `POST /lr-attempts` | Body `{clientAttemptId, examSkillId, mode: REAL\|PRACTICE, sections: number[], answers: {"số câu": "giá trị"}, elapsedSeconds}`. Trả `{id}`; 201 khi tạo mới, 200 khi trùng `clientAttemptId`. Phương thức ghi phải đúng `Origin`. |
+| `GET /lr-attempts/:id` | Kết quả lượt của chính mình: số đúng, tổng, band (có thể `null`), từng câu kèm đáp án. |

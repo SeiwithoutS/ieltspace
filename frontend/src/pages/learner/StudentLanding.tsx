@@ -148,7 +148,7 @@ export default function StudentLanding({ accent }: { accent?: string }) {
         </div>
         {"\n\n"}
         {"\n"}
-        <StudyResults key={account.id} recent />
+        <StudyResults key={account.id} />
         {"\n\n"}
         {"\n"}
         <section

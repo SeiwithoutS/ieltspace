@@ -50,7 +50,7 @@ const skillIdCache = new Map<string, string>();
 /** Tra mã kỹ năng Speaking/Writing của một bộ đề (examId trong URL) qua danh mục công khai. */
 export async function resolveSkillId(
   examId: string | null,
-  skill: "SPEAKING" | "WRITING" = "SPEAKING",
+  skill: "SPEAKING" | "WRITING" | "LISTENING" | "READING" = "SPEAKING",
 ): Promise<string | undefined> {
   if (!examId) return undefined;
   const fromQuery = new URLSearchParams(location.hash.split("?")[1]).get("skillId");

@@ -153,7 +153,7 @@ function isAttemptState(value: unknown): value is AttemptState {
   )
     return false;
   if (
-    ["sel", "speed"].some(
+    ["sel", "speed", "submitId"].some(
       (key) => value[key] !== undefined && typeof value[key] !== "string",
     )
   )
@@ -201,6 +201,32 @@ function isAttemptState(value: unknown): value is AttemptState {
     )
       return false;
   }
+  if (value.highlights !== undefined) {
+    if (
+      !Array.isArray(value.highlights) ||
+      !value.highlights.every(
+        (h) =>
+          isObject(h) &&
+          typeof h.id === "string" &&
+          typeof h.color === "string" &&
+          typeof h.note === "string" &&
+          ["section", "para", "start", "end"].every((key) =>
+            Number.isInteger(h[key]),
+          ),
+      )
+    )
+      return false;
+  }
+  if (
+    value.audio !== undefined &&
+    !(
+      isObject(value.audio) &&
+      Number.isInteger(value.audio.section) &&
+      typeof value.audio.pos === "number" &&
+      Number.isFinite(value.audio.pos)
+    )
+  )
+    return false;
   return true;
 }
 

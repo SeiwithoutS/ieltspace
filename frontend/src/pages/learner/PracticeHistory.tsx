@@ -2,7 +2,8 @@ import { useRef, type KeyboardEvent } from 'react';
 import { useAccount } from '../../lib/auth/account';
 import { navigate } from '../../lib/auth/auth';
 import type { ResultGroup } from '../../lib/learner/study-overview';
-import StudyResults from '../../components/learner/StudyResults';
+import '../../components/learner/learner-study.css';
+import LrHistory from '../results/LrHistory';
 import LearnerHeader from '../../components/navigation/LearnerHeader';
 import PageLink from '../../components/navigation/PageLink';
 import MyWS from '../results/MyWS';
@@ -70,7 +71,7 @@ export default function PracticeHistory({ historyGroup = 'LR', previewHistory = 
         tabIndex={group === historyGroup ? 0 : -1} hidden={group !== historyGroup}>
         {group === historyGroup && (group === 'WS'
           ? <MyWS key={`${id}:${sample}`} sample={sample} />
-          : <StudyResults key={`${id}:${sample}`} sample={sample ? listeningReadingExamples : undefined} />)}
+          : <LrHistory key={`${id}:${sample}`} sample={sample ? listeningReadingExamples : undefined} />)}
       </div>)}
     </main>
   </div>;

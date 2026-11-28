@@ -6,6 +6,8 @@ export interface QuestionSummary {
   options?: { checked: boolean }[];
 }
 export interface AttemptSummary {
+  /** Reading/Listening: các phần đang làm, ví dụ "Passage 2, Passage 3". */
+  scope?: string;
   formRows?: QuestionSummary[];
   questions?: QuestionSummary[];
 }
@@ -24,6 +26,8 @@ interface ConfirmationProps {
   memoryOnly?: boolean;
   /** Đang tải bản ghi lên và chốt bài: khóa nút, hiện trạng thái. */
   busy?: boolean;
+  /** Lỗi khi nộp bài lên máy chủ. */
+  error?: string;
   model: AttemptSummary | null;
   back: () => void;
   save: () => void;
@@ -95,6 +99,7 @@ export default function AttemptConfirmation({
   real,
   memoryOnly = false,
   busy = false,
+  error = "",
   model,
   back,
   save,
@@ -111,7 +116,7 @@ export default function AttemptConfirmation({
   const saveExit = kind === "exit" || kind === "offline";
   const loseRecordings = kind === "exit" && skill === "Speaking" && memoryOnly;
   const objective = kind === "submit" && !written;
-  const scope = skill === "Reading" ? "Passage 1" : "Section 1";
+  const scope = model?.scope ?? (skill === "Reading" ? "Passage 1" : "Section 1");
   const rows = [...(model?.formRows || []), ...(model?.questions || [])];
   const missing = rows
     .filter(
@@ -192,9 +197,12 @@ export default function AttemptConfirmation({
       )}
       <h2 id="attempt-confirm-title">{titles[kind]}</h2>
       <p>{descriptions[kind]}</p>
+      {error && <p role="alert">{error}</p>}
       {busy && (
         <p role="status">
-          {skill === "Writing"
+          {!written
+            ? "Đang nộp bài và chấm, vui lòng giữ nguyên trang…"
+            : skill === "Writing"
             ? "Đang lưu bài viết và chốt bài, vui lòng giữ nguyên trang…"
             : "Đang tải bản ghi lên và chốt bài, vui lòng giữ nguyên trang…"}
         </p>

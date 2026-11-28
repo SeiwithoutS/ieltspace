@@ -48,6 +48,16 @@ import {
   speakingEpoch,
   sweepAttemptStorage,
 } from "../../lib/attempts/attempt-storage";
+/** Người học đã trả lời, gắn cờ, tô đoạn hoặc đã nghe audio. */
+function hasProgress(state: Snapshot["state"]): boolean {
+  return !!(
+    state &&
+    (Object.keys(state.ans ?? {}).length ||
+      state.flag?.length ||
+      state.highlights?.length ||
+      state.audio)
+  );
+}
 /** Cả 4 kỹ năng lưu draft bền (localStorage, hạn 24 giờ); Speaking còn có bản ghi âm ở IndexedDB. */
 function draftStorage(): Storage {
   return localStorage;
@@ -101,6 +111,8 @@ export default function AttemptSession({
   const skill = page.replace("Test", "");
   // Speaking và Writing có lượt làm trên máy chủ và tính giờ theo mốc tuyệt đối (đồng hồ chạy cả khi rời đi).
   const epoched = skill === "Speaking" || skill === "Writing";
+  // Reading và Listening chưa có lượt trên máy chủ: tự lưu nháp trên máy, đồng hồ dừng khi rời đi.
+  const objectiveSkill = skill === "Reading" || skill === "Listening";
   const query = new URLSearchParams(location.hash.split("?")[1]);
   const userId = getAuthUser()?.id;
   const examId = query.get("examId");
@@ -167,6 +179,7 @@ export default function AttemptSession({
   const redirectDone = epoched && !!draft?.finished;
   const finishedInfo = useRef<FinishedInfo | undefined>(undefined);
   const [busy, setBusy] = useState(false);
+  const [submitError, setSubmitError] = useState("");
   useEffect(() => {
     if (redirectDone) navigate(doneUrl(examId, {}, skill));
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -176,8 +189,9 @@ export default function AttemptSession({
   const limitMinutes = Math.ceil(limitSeconds / 60);
   // Speaking kiểm tra micro trước; đồng hồ chỉ chạy khi trang gọi onBegin.
   // Vào lại bài Speaking đã bắt đầu thì đồng hồ chạy ngay (kể cả lúc kiểm tra lại micro).
+  // Reading/Listening chờ trang tải xong đề rồi mới chạy đồng hồ.
   const [begun, setBegun] = useState(
-    skill !== "Speaking" || (!!draft && speakingBegan(draft)),
+    skill === "Speaking" ? !!draft && speakingBegan(draft) : !objectiveSkill,
   );
   const timer = useAttemptTimer({
     active: !!options && begun && (clock === "none" || clock === "server" || clock === "draft"),
@@ -233,6 +247,7 @@ export default function AttemptSession({
   const ended = useRef(redirectDone);
   const ending = useRef(false);
   const lastWrite = useRef(0);
+  const [savedAt, setSavedAt] = useState<number>();
   // Đã đăng xuất (tab này hoặc tab khác): dữ liệu local đã bị dọn, không ghi lại nữa.
   const loggedOut = useRef(false);
   useEffect(
@@ -269,6 +284,7 @@ export default function AttemptSession({
       }),
     );
     lastWrite.current = now;
+    if (objectiveSkill) setSavedAt(now);
   }
   const writeRef = useRef<() => void>(() => writeDraft());
   writeRef.current = () => writeDraft();
@@ -277,9 +293,13 @@ export default function AttemptSession({
    * đóng tab hay trình duyệt sập đều vào lại được (Thi thật không lách được bằng F5).
    */
   function autosave(immediate = false) {
-    if (
+    if (ended.current) return;
+    if (objectiveSkill) {
+      // Chưa làm gì thì chưa tạo nháp, để vào lại vẫn được chọn chế độ.
+      // Đã có nháp thì vẫn ghi khi người học xóa hết, để vào lại không hiện đáp án cũ.
+      if (!draft && !lastWrite.current && !hasProgress(snapshot.current.state)) return;
+    } else if (
       !epoched ||
-      ended.current ||
       startEpoch.current === undefined ||
       !(snapshot.current.state?.speaking || snapshot.current.state?.writing)
     )
@@ -304,7 +324,7 @@ export default function AttemptSession({
   const autosaveRef = useRef(autosave);
   autosaveRef.current = autosave;
   useEffect(() => {
-    if (!epoched || !options) return;
+    if ((!epoched && !objectiveSkill) || !options) return;
     const flushNow = () => autosaveRef.current(true);
     const hidden = () => {
       if (document.visibilityState === "hidden") flushNow();
@@ -468,6 +488,24 @@ export default function AttemptSession({
       limitMinutes,
     };
     onFinish?.(result);
+    if (objectiveSkill && snapshot.current.submit) {
+      setSubmitError("");
+      try {
+        const id = await snapshot.current.submit({ elapsedSeconds });
+        await clearStored();
+        navigate("ResultLR?attempt=" + encodeURIComponent(id));
+      } catch (error) {
+        // Chưa nộp được: giữ nguyên bài và nháp để nộp lại.
+        ending.current = false;
+        ended.current = false;
+        setBusy(false);
+        setSubmitError(
+          (error instanceof Error ? error.message : "Không nộp được bài.") +
+            " Bài làm vẫn được giữ trên máy, hãy thử nộp lại.",
+        );
+      }
+      return;
+    }
     if (epoched && snapshot.current.complete) {
       // Chỉ dọn bản ghi/văn bản và draft sau khi tải lên đủ và chốt thành công trên máy chủ.
       const reason = dialog === "expired" ? "TIME_UP" : "SUBMITTED";
@@ -601,6 +639,7 @@ export default function AttemptSession({
             autosave();
           }}
           initialState={draft?.state}
+          savedAt={savedAt}
           timeText={timer.timeText}
           timeWarn={timer.timeWarn}
           countdown={timer.countdown}
@@ -669,6 +708,7 @@ export default function AttemptSession({
             skill={skill}
             real={real}
             busy={busy}
+            error={submitError}
             memoryOnly={
               snapshot.current.persistent
                 ? !snapshot.current.persistent()

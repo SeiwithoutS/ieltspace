@@ -3,11 +3,10 @@
  */
 
 /**
- * Số passage Reading mà trang làm bài hiện chạy được. Trang ReadingTest còn dùng dữ liệu
- * mẫu có đúng một passage nên chỉ cho chọn một; khi trang đọc được nhiều passage thì tăng
- * số này (hộp chọn tự mở chọn nhiều, mức trần thời gian tự tính theo số passage thật).
+ * Số passage Reading mà trang làm bài chạy được (đề đủ có 3). Lớn hơn 1 thì hộp chọn cho
+ * chọn nhiều, mức trần thời gian tính theo số passage đã chọn.
  */
-export const READING_PLAYABLE_PASSAGES = 1;
+export const READING_PLAYABLE_PASSAGES = 3;
 
 /** Chỉ số Part/Section hợp lệ (số nguyên, trong khoảng 0..count-1), không trùng, tăng dần. */
 export function normalizeParts(parts: unknown, count: number): number[] {

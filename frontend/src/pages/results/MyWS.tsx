@@ -1,4 +1,4 @@
-import { useMemo, useState, useSyncExternalStore } from 'react';
+import { useMemo, useState } from 'react';
 import PageLink from '../../components/navigation/PageLink';
 import Popup from '../../components/attempts/Popup';
 import AttemptRecordingsPopup from '../../components/attempts/AttemptRecordingsPopup';
@@ -9,6 +9,7 @@ import { downloadRecordingsZip, RecordingDownloadError } from '../../lib/attempt
 import { errorCode, errorStatus, requestGrading } from '../../lib/attempts/skill-attempts-api';
 import { skillNames, useStudyResults, type LearnerSkill } from '../../lib/learner/study-overview';
 import { describeSampleRow, describeWsRow, type WsAction, type WsRowView } from '../../lib/learner/ws-history';
+import { useCompact } from './use-compact';
 import './my-ws.css';
 
 const dateTime = new Intl.DateTimeFormat('vi-VN', {
@@ -25,22 +26,6 @@ type HistoryRow = { id: string; title: string; completedAt: string; skill: Learn
 type Notice = { tone: 'info' | 'ok' | 'error'; text: string };
 
 const menuIcons = { listen: 'play', 'download-audio': 'download', 'view-text': 'eye', 'download-docx': 'download' } as const;
-
-const skillLetters = { LISTENING: 'L', READING: 'R', WRITING: 'W', SPEAKING: 'S' } as const;
-const compactQuery = '(max-width: 767px)';
-
-/** Dưới 768px (DESIGN.md mục 11) hiển thị danh sách thẻ thay cho bảng; chỉ render một dạng tại một thời điểm. */
-function useCompact(): boolean {
-  return useSyncExternalStore(
-    notify => {
-      const media = window.matchMedia(compactQuery);
-      media.addEventListener('change', notify);
-      return () => media.removeEventListener('change', notify);
-    },
-    () => window.matchMedia(compactQuery).matches,
-    () => false,
-  );
-}
 
 export default function MyWS({ sample }: { sample: boolean }) {
   const compact = useCompact();
@@ -97,8 +82,7 @@ export default function MyWS({ sample }: { sample: boolean }) {
     }
   }
 
-  const skillChip = (row: HistoryRow) => <span className="ws-chip" data-skill={row.skill}>
-    <span className="ws-chip-letter" aria-hidden="true">{skillLetters[row.skill]}</span>{skillNames[row.skill]}</span>;
+  const skillChip = (row: HistoryRow) => <span className="ws-chip" data-skill={row.skill}>{skillNames[row.skill]}</span>;
   const statusChip = (row: HistoryRow) => <>
     <span className="ws-chip" data-outcome={row.view.outcome}>{row.view.status}</span>
     {row.unread && <span className="ws-unread" role="img" aria-label="Chưa xem" />}
@@ -177,13 +161,13 @@ export default function MyWS({ sample }: { sample: boolean }) {
           <div className="ws-table-scroll" tabIndex={0} role="region" aria-label="Bảng lịch sử Writing và Speaking">
             <table>
               <thead><tr>
-                <th scope="col">Bài</th><th scope="col">Kỹ năng</th><th scope="col">Trạng thái</th><th scope="col">Nội dung bài</th>
+                <th scope="col">Bài</th><th scope="col" className="ws-col-center">Kỹ năng</th><th scope="col" className="ws-col-center">Trạng thái</th><th scope="col">Nội dung bài</th>
                 <th scope="col"><span className="ws-sr-only">Thao tác</span></th>
               </tr></thead>
               <tbody>{rows.map(row => <tr key={row.id}>
                 <th scope="row"><strong>{row.title}</strong><time dateTime={row.completedAt}>Hoàn thành {dateTime.format(new Date(row.completedAt))}</time></th>
-                <td>{skillChip(row)}</td>
-                <td>{statusChip(row)}</td>
+                <td className="ws-col-center">{skillChip(row)}</td>
+                <td className="ws-col-center">{statusChip(row)}</td>
                 <td>{row.view.retention}</td>
                 <td>{actions(row)}</td>
               </tr>)}</tbody>

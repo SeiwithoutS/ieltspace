@@ -27,6 +27,9 @@
 .ws-table-scroll { position: relative; overflow-x: auto; border-radius: 0 0 21px 21px; }
 .ws-history-table table { width: 100%; min-width: 620px; border-collapse: collapse; font-size: 14px; }
 .ws-history-table th, .ws-history-table td { padding: 12px 16px; text-align: left; }
+/* Cột chip: tiêu đề và chip cùng canh giữa. */
+.ws-history-table .ws-col-center { text-align: center; }
+.ws-history-table .ws-col-center .ws-chip-note { display: block; margin-top: 4px; font-size: 13px; }
 .ws-history-table thead { background: var(--attempt-bg-faf9f5); color: var(--study-muted); font-size: 13px; font-weight: 600; }
 .ws-history-table thead th { font-weight: 600; border-bottom: 1.5px solid var(--attempt-line-d6d4d0); }
 .ws-history-table tbody tr { border-top: 1px solid var(--attempt-line-e6e4e0); }
@@ -47,6 +50,8 @@
   white-space: nowrap;
 }
 .ws-chip[data-skill="WRITING"], .ws-chip[data-outcome="waiting"] { background: var(--attempt-bg-fbedbf); color: var(--attempt-text-7a5a0e); }
+.ws-chip[data-skill="LISTENING"] { background: var(--attempt-bg-dde8fc); color: var(--attempt-text-2a55b8); }
+.ws-chip[data-skill="READING"] { background: var(--attempt-bg-dcede2); color: var(--attempt-text-2e6a48); }
 .ws-chip[data-skill="SPEAKING"] { background: var(--attempt-bg-e8e4fa); color: var(--attempt-text-5543b0); }
 .ws-chip[data-outcome="assigned"] { background: var(--attempt-bg-dde8fc); color: var(--attempt-text-2a55b8); }
 .ws-chip[data-outcome="published"] { background: var(--study-green-soft); color: var(--study-green); }
@@ -65,7 +70,6 @@
 }
 .ws-row-actions svg { flex: 0 0 18px; }
 .ws-table-state, .ws-table-more { margin: 0 16px 16px; }
-.ws-chip-letter { margin-inline-end: 6px; font-weight: 700; }
 .ws-card-list { display: grid; gap: 12px; margin: 0 16px 16px; padding: 0; list-style: none; }
 .ws-card { display: grid; gap: 10px; padding: 14px; border: 1.5px solid var(--study-line); border-radius: 16px; background: var(--study-surface, transparent); }
 .ws-card-head strong { display: block; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }

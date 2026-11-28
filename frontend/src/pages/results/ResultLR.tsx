@@ -1,4 +1,5 @@
 import PageLink from "../../components/navigation/PageLink";
+import LrResult from "./LrResult";
 import { accentForeground } from "../../components/attempts/appearance";
 import { sampleResults } from "../../data/attempt-samples";
 import React from "react";
@@ -307,4 +308,8 @@ function ResultLR(props: { accent?: string; cheDo?: string; kyNang?: string }) {
     </>
   );
 }
-export default ResultLR;
+/** Có `attempt` trên URL thì hiện kết quả thật; không thì giữ màn mẫu theo canvas. */
+export default function ResultLRPage(props: React.ComponentProps<typeof ResultLR>) {
+  const attempt = new URLSearchParams(location.hash.split("?")[1]).get("attempt");
+  return attempt ? <LrResult attemptId={attempt} /> : <ResultLR {...props} />;
+}

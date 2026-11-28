@@ -105,6 +105,7 @@ export type UiSet = {
 };
 
 export type UiLearnerTest = {
+  slots?: ExamSetPublic['tests'][number]['slots'];
   id: string;
   name: string;
   orderNo: number;
@@ -390,6 +391,7 @@ export function toLearnerSet(p: ExamSetPublic): UiLearnerSet {
     id: t.id,
     name: t.title,
     orderNo: t.orderNo,
+    slots: t.slots,
     L: t.slots?.LISTENING ? 'pub' : null,
     R: {
       A: t.slots?.READING_ACADEMIC ? 'pub' : null,

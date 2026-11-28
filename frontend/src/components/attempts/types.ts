@@ -1,5 +1,6 @@
 import type { AttemptSummary } from "./AttemptConfirmation";
 import type { SpeakingPhase } from "../../lib/attempts/speaking-flow";
+import type { LrSession } from "../../lib/attempts/lr-api";
 import type { FinishOutcome, FinishReason } from "../../lib/attempts/finish-flow";
 
 export type AttemptMode = "practice" | "real";
@@ -72,8 +73,9 @@ export interface AttemptState {
   highlights?: PassageHighlight[];
   /** Listening: section đang phát và giây đã nghe, để vào lại bài không phát từ đầu. */
   audio?: { section: number; pos: number };
-  /** Reading/Listening: mã lượt do client đặt, để nộp lại không tạo lượt thứ hai. */
+  /** Reading/Listening: mã do client đặt, giữ qua lần thử lại yêu cầu bắt đầu. */
   submitId?: string;
+  lr?: { id?: string; examSkillId: string; synced: Record<number, string> };
 }
 export interface Snapshot {
   state: AttemptState | undefined;
@@ -98,11 +100,13 @@ export interface Snapshot {
     | { status: "local"; answered: number }
   >;
   /** Reading/Listening với đề thật: nộp lên máy chủ để chấm, trả mã kết quả. */
-  submit?: (input: { elapsedSeconds: number }) => Promise<string>;
-  /** Speaking và Writing, "Không lưu": xóa lượt trên máy chủ (lỗi mạng thì xếp hàng xóa sau). */
+  submit?: (input: { elapsedSeconds: number; timedOut?: boolean }) => Promise<string>;
+  /** "Không lưu": hủy lượt đang làm trên máy chủ. */
   cancel?: () => Promise<void>;
 }
 export interface ScreenProps {
+  lrSession?: LrSession;
+  onLrCompleted?: (id: string) => void;
   initialState?: AttemptState;
   timeText?: string;
   timeWarn?: boolean;

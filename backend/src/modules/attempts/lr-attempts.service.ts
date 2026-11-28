@@ -1,6 +1,5 @@
 /**
- * Nộp và xem kết quả lượt Reading/Listening. Máy chủ chấm; client chỉ gửi đáp án.
- * Lượt được ghi một lần lúc nộp, idempotent theo (user_id, client_attempt_id).
+ * Chấm và đọc kết quả của lượt Listening/Reading.
  */
 import { z } from 'zod';
 import type { prisma } from '../../lib/prisma.js';
@@ -34,7 +33,7 @@ const transcriptOf = (value: unknown) =>
     startSec: typeof p?.startSec === 'number' ? p.startSec : null,
   }));
 
-async function readSkill(db: Db, examSkillId: string) {
+export async function readLrSkill(db: Pick<Db, 'exam_skills'>, examSkillId: string) {
   // Đề đã bị thay hoặc ẩn trong lúc làm vẫn nộp được; bản nháp thì không.
   const skill = await db.exam_skills.findFirst({
     where: { id: examSkillId, skill: { in: ['LISTENING', 'READING'] }, status: { in: ['PUBLISHED', 'HIDDEN', 'ARCHIVED'] } },
@@ -103,68 +102,48 @@ async function readSkill(db: Db, examSkillId: string) {
   return { skill, questions };
 }
 
-async function findByClientId(db: Pick<Db, '$queryRaw'>, userId: string, clientAttemptId: string) {
-  const [row] = await db.$queryRaw<Array<{ id: string | null }>>`
-    SELECT sa.id FROM public.attempts a LEFT JOIN public.skill_attempts sa ON sa.attempt_id = a.id
-    WHERE a.user_id = ${userId}::uuid AND a.client_attempt_id = ${clientAttemptId}::uuid`;
-  return row;
+// Phiên bản client cũ chỉ còn có thể tìm lại kết quả đã ghi trước khi đổi luồng.
+export async function submitLrAttempt(db: Db, userId: string, input: SubmitLrInput) {
+  const [existing] = await db.$queryRaw<Array<{ id: string; examSkillId: string; mode: string; status: string }>>`
+    SELECT sa.id, sa.exam_skill_id AS "examSkillId", sa.mode, sa.status
+    FROM public.attempts a JOIN public.skill_attempts sa ON sa.attempt_id = a.id
+    JOIN public.exam_skills k ON k.id = sa.exam_skill_id AND k.skill IN ('LISTENING', 'READING')
+    WHERE a.user_id = ${userId}::uuid AND a.client_attempt_id = ${input.clientAttemptId}::uuid`;
+  if (!existing || existing.status !== 'COMPLETED' || existing.examSkillId !== input.examSkillId || existing.mode !== input.mode)
+    throw new HttpError(409, 'ATTEMPT_SESSION_REQUIRED', 'Hãy tải lại trang để lưu hoặc nộp lượt làm bài.');
+  return { id: existing.id };
 }
 
-export async function submitLrAttempt(db: Db, userId: string, input: SubmitLrInput, now = new Date()) {
-  const existing = await findByClientId(db, userId, input.clientAttemptId);
-  if (existing?.id) return { created: false, id: existing.id };
-
-  const { skill, questions } = await readSkill(db, input.examSkillId);
-  const real = input.mode === 'REAL';
-  const sections = skill.sections.filter((s) => real || input.sections.includes(s.order_no));
-  const chosen = new Set(sections.map((s) => s.order_no));
-  const graded = questions.filter((q) => chosen.has(q.sectionOrderNo)).map((q) => gradeQuestion(q, input.answers));
-  const total = graded.reduce((sum, q) => sum + q.correct.length, 0);
+export async function scoreLrAttempt(
+  db: Pick<Db, 'band_scales' | '$executeRaw'>,
+  id: string,
+  bandScaleId: string | null,
+  real: boolean,
+  questions: GradingQuestion[],
+  answers: Record<string, string>,
+  now: Date,
+) {
+  const graded = questions.map(question => gradeQuestion(question, answers));
+  const total = graded.reduce((sum, question) => sum + question.correct.length, 0);
   if (!total) throw new HttpError(400, 'VALIDATION_ERROR', 'Không có câu hỏi nào để chấm.');
-  const correct = graded.reduce((sum, q) => sum + q.correct.filter(Boolean).length, 0);
-
-  const scale = real && skill.band_scale_id
-    ? await db.band_scales.findUnique({ where: { id: skill.band_scale_id }, select: { id: true, conversion_rules: true } })
+  const correct = graded.reduce((sum, question) => sum + question.correct.filter(Boolean).length, 0);
+  const scale = real && bandScaleId
+    ? await db.band_scales.findUnique({ where: { id: bandScaleId }, select: { id: true, conversion_rules: true } })
     : null;
   const band = scale ? bandFor(scale.conversion_rules, correct) : null;
-  const accuracy = Math.round((correct / total) * 10000) / 100;
-  const startedAt = new Date(now.getTime() - input.elapsedSeconds * 1000);
-  const scope = JSON.stringify({ sections: [...chosen] });
-
-  return db.$transaction(async (tx) => {
-    const [attempt] = await tx.$queryRaw<Array<{ id: string }>>`
-      INSERT INTO public.attempts (user_id, exam_id, attempt_type, selected_scope, status, started_at, completed_at, client_attempt_id)
-      VALUES (${userId}::uuid, ${skill.exam_id}::uuid, ${real ? 'FULL_SKILL' : 'SECTION'}, ${scope}::jsonb, 'COMPLETED',
-        ${startedAt}::timestamptz, ${now}::timestamptz, ${input.clientAttemptId}::uuid)
-      ON CONFLICT (user_id, client_attempt_id) DO NOTHING
-      RETURNING id`;
-    if (!attempt) {
-      // Bên gọi song song đã ghi trước.
-      const row = await findByClientId(tx, userId, input.clientAttemptId);
-      if (!row?.id) throw new HttpError(409, 'CLIENT_ATTEMPT_ID_CONFLICT', 'Mã lượt làm đã được dùng cho lượt khác.');
-      return { created: false, id: row.id };
-    }
-    const sectionId = !real && sections.length === 1 ? sections[0].id : null;
-    const [skillAttempt] = await tx.$queryRaw<Array<{ id: string }>>`
-      INSERT INTO public.skill_attempts (attempt_id, exam_skill_id, section_id, status, started_at, completed_at,
-        duration_seconds, correct_count, total_questions, accuracy, band_score, band_scale_id, mode)
-      VALUES (${attempt.id}::uuid, ${skill.id}::uuid, ${sectionId}::uuid, 'COMPLETED', ${startedAt}::timestamptz,
-        ${now}::timestamptz, ${input.elapsedSeconds}::integer, ${correct}::integer, ${total}::integer,
-        ${accuracy}::numeric, ${band}::numeric, ${band === null ? null : scale!.id}::uuid, ${input.mode})
-      RETURNING id`;
-    const answers = JSON.stringify(
-      graded.map((q) => ({
-        question_id: q.questionId,
-        answer_data: { values: q.values },
-        correct_count: q.correct.filter(Boolean).length,
-      })),
-    );
-    await tx.$executeRaw`
-      INSERT INTO public.attempt_answers (skill_attempt_id, question_id, answer_data, earned_score, correct_count, updated_at)
-      SELECT ${skillAttempt.id}::uuid, x.question_id, x.answer_data, x.correct_count, x.correct_count, ${now}::timestamptz
-      FROM jsonb_to_recordset(${answers}::jsonb) AS x(question_id uuid, answer_data jsonb, correct_count integer)`;
-    return { created: true, id: skillAttempt.id };
-  });
+  const values = graded.map(question => ({
+    question_id: question.questionId,
+    answer_data: { values: question.values },
+    correct_count: question.correct.filter(Boolean).length,
+  }));
+  await db.$executeRaw`
+    INSERT INTO public.attempt_answers (skill_attempt_id, question_id, answer_data, earned_score, correct_count, updated_at)
+    SELECT ${id}::uuid, entry.question_id, entry.answer_data, entry.correct_count, entry.correct_count, ${now}
+    FROM jsonb_to_recordset(${JSON.stringify(values)}::jsonb) AS entry(question_id uuid, answer_data jsonb, correct_count integer)
+    ON CONFLICT (skill_attempt_id, question_id) DO UPDATE
+      SET answer_data = excluded.answer_data, earned_score = excluded.earned_score,
+          correct_count = excluded.correct_count, updated_at = excluded.updated_at`;
+  return { correct, total, accuracy: Math.round((correct / total) * 10000) / 100, band, scaleId: band === null ? null : scale?.id ?? null };
 }
 
 type ResultRow = {
@@ -192,7 +171,7 @@ export async function readLrResult(db: Db, userId: string, id: string) {
   const saved = await db.$queryRaw<Array<{ questionId: string; answerData: { values?: unknown } }>>`
     SELECT question_id AS "questionId", answer_data AS "answerData" FROM public.attempt_answers
     WHERE skill_attempt_id = ${id}::uuid`;
-  const { skill, questions } = await readSkill(db, row.examSkillId);
+  const { skill, questions } = await readLrSkill(db, row.examSkillId);
   const byId = new Map(saved.map((s) => [s.questionId, strings(s.answerData?.values)]));
   // Đề đã đăng là bất biến nên chấm lại để dựng bảng đối chiếu cho kết quả đã lưu.
   const graded = questions

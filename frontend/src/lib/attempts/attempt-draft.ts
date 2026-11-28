@@ -217,6 +217,10 @@ function isAttemptState(value: unknown): value is AttemptState {
     )
       return false;
   }
+  if (value.lr !== undefined &&
+    (!isObject(value.lr) || typeof value.lr.examSkillId !== "string" ||
+      (value.lr.id !== undefined && typeof value.lr.id !== "string") || !isTextMap(value.lr.synced)))
+    return false;
   if (
     value.audio !== undefined &&
     !(

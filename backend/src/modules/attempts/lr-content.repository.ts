@@ -1,10 +1,20 @@
 import type { prisma } from '../../lib/prisma.js';
 import type { LrExamRows } from './lr-content.js';
 
-// Chỉ đọc đề đã đăng thuộc bộ đề đã đăng. Không select question_answers, explanation hay transcript.
-export async function findPublishedLrExam(db: typeof prisma, examSkillId: string, skill: 'LISTENING' | 'READING'): Promise<LrExamRows | null> {
+// Phiên bản cũ chỉ được truyền từ một lượt đã kiểm chủ sở hữu.
+export async function findLrExam(
+  db: typeof prisma,
+  examSkillId: string,
+  skill: 'LISTENING' | 'READING',
+  resume = false,
+): Promise<LrExamRows | null> {
   const row = await db.exam_skills.findFirst({
-    where: { id: examSkillId, skill, status: 'PUBLISHED', exam: { exam_set: { status: 'PUBLISHED' } } },
+    where: {
+      id: examSkillId, skill,
+      ...(resume
+        ? { status: { in: ['PUBLISHED', 'HIDDEN', 'ARCHIVED'] } }
+        : { status: 'PUBLISHED', exam: { exam_set: { status: 'PUBLISHED' } } }),
+    },
     select: {
       id: true,
       form: true,

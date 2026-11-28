@@ -86,7 +86,7 @@ export default function StudyGoals() {
 
   return <>
     <section className="learner-study-panel learner-goals" aria-labelledby="learner-goals-title">
-      <h2 id="learner-goals-title">Mục tiêu học tập</h2>
+      <h2 id="learner-goals-title" tabIndex={-1}>Mục tiêu học tập</h2>
       <p className="learner-study-muted">Band từ 0 đến 9, theo bước 0,5. Mục tiêu tổng được nhập riêng.</p>
       {!loaded && !error && <p role="status">Đang tải mục tiêu…</p>}
       {loaded && <form key={`${current?.id ?? 'new'}:${reset}`} onSubmit={save}>

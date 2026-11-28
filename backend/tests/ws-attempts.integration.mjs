@@ -118,7 +118,9 @@ test('W/S đã lưu: quyền, phạm vi, đếm phiên và chạy lại job dọ
     const history = () => readLearnerResults(sql, owner, { kind: 'all', group: 'WS' });
     assert.deepEqual((await history()).items.map(row => [row.skill, row.scope, row.sections]).sort(),
       [['SPEAKING', 'FULL_SKILL', [1, 3]], ['WRITING', 'FULL_SKILL', [2]]]);
-    assert.equal((await readLearningProgress(sql, owner)).todaySessions, 2);
+    const practiceProgress = await readLearningProgress(sql, owner);
+    assert.equal(practiceProgress.todaySessions, 2);
+    assert.equal(practiceProgress.todayGoalSessions, 0);
     assert.equal((await readLearningProgress(sql, owner)).currentStreak, 0);
     assert.deepEqual((await readLearnerDashboard(sql, owner, 7)).skills, { SPEAKING: 1, WRITING: 1 });
 
@@ -174,7 +176,9 @@ test('W/S đã lưu: quyền, phạm vi, đếm phiên và chạy lại job dọ
     const real = (await call('', 'post', { body: { ...request(writing, [2]), mode: 'REAL' } })).body.id;
     assert.deepEqual((await repo.getAttempt(real)).sections, [1, 2]);
     await complete(real);
-    assert.equal((await readLearningProgress(sql, owner)).todaySessions, 3);
+    const realProgress = await readLearningProgress(sql, owner);
+    assert.equal(realProgress.todaySessions, 3);
+    assert.equal(realProgress.todayGoalSessions, 1);
     assert.deepEqual((await readLearnerDashboard(sql, owner, 7)).skills, { SPEAKING: 1, WRITING: 2 });
   } finally {
     await stop?.();

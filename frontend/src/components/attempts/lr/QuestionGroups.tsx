@@ -95,6 +95,7 @@ function AnswerField({
       autoComplete="off"
       spellCheck={false}
       placeholder="nhập đáp án"
+      maxLength={200}
       className="lr-field w-[160px]"
       onChange={(e) => setOne(api, n, e.target.value)}
     />

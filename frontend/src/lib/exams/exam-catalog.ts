@@ -89,19 +89,31 @@ export function fmtCount(n: number): string {
   return s + 'K';
 }
 
-// Giống ExamDetail: chưa đăng nhập thì sang Đăng nhập, màn hình nhỏ thì chặn.
-// Trả về false nếu không đủ điều kiện làm bài (để trang hiện hộp thoại).
-export function startExam(
-  page: 'ListeningTest' | 'ReadingTest' | 'WritingTest' | 'SpeakingTest',
+type AttemptPage = 'ListeningTest' | 'ReadingTest' | 'WritingTest' | 'SpeakingTest';
+
+export function examAttemptPath(
+  page: AttemptPage,
   examId: string,
-  section?: number
+  options: { section?: number; skillId?: string; attempt?: string } = {},
+): string {
+  const query = new URLSearchParams({ examId });
+  if (options.section) query.set('section', String(options.section));
+  if (options.skillId) query.set('skillId', options.skillId);
+  if (options.attempt) query.set('attempt', options.attempt);
+  return page + '?' + query;
+}
+
+export function startExam(
+  page: AttemptPage,
+  examId: string,
+  options?: number | Parameters<typeof examAttemptPath>[2],
 ): boolean {
   if (!getAuthUser()) {
     navigate('Login');
     return true;
   }
   if (!canTakeTest()) return false;
-  navigate(`${page}?examId=${examId}${section ? `&section=${section}` : ''}`);
+  navigate(examAttemptPath(page, examId, typeof options === 'number' ? { section: options } : options));
   return true;
 }
 
@@ -197,7 +209,8 @@ export type InProgressAttempt = {
   form: CatalogForm | null;
   examTitle: string;
   setName: string;
-  sectionOrderNo: number | null;
+  sections: number[];
+  mode: "REAL" | "PRACTICE";
   answered: number;
   total: number;
   startedAt: string;

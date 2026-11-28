@@ -14,6 +14,7 @@ import {
 
 import type { AttemptMode, Skill } from "./types";
 interface StartProps {
+  serverObjective?: boolean;
   skill?: Skill;
   cheDo?: AttemptMode;
   title?: string;
@@ -375,7 +376,9 @@ class StartTestDialog extends React.Component<StartProps, StartState> {
             <span>
               {v.isSpeaking
                 ? "Thoát hoặc mất kết nối thì đồng hồ vẫn chạy. Các câu đã ghi âm được lưu trên máy này; câu đang nói dở sẽ được làm lại từ đầu."
-                : "Thoát hoặc mất kết nối thì đồng hồ tạm dừng, làm tiếp từ thời gian còn lại."}
+                : this.props.serverObjective
+                  ? "Đồng hồ vẫn chạy khi thoát hoặc mất kết nối. Khi hết giờ, máy chủ chốt các câu đã lưu."
+                  : "Thoát hoặc mất kết nối thì đồng hồ tạm dừng, làm tiếp từ thời gian còn lại."}
             </span>
           </div>
           <div className="flex flex-wrap [gap:10px] justify-end">

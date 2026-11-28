@@ -3,7 +3,7 @@ export function startCleanupWorker(run: () => Promise<{ failed: number }>, inter
   function tick() {
     if (current) return;
     current = Promise.resolve().then(run).then(result => {
-      if (result.failed) console.error(`${name} will retry files that could not be removed.`);
+      if (result.failed) console.error(`${name} will retry work that could not finish.`);
     }).catch(() => {
       console.error(`${name} could not finish. The worker will retry.`);
     }).finally(() => { current = undefined; });

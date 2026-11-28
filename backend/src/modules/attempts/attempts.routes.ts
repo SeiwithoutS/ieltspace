@@ -12,9 +12,10 @@ import {
 } from './attempts.schemas.js';
 import { createAttemptsService, type AttemptsDeps } from './attempts.service.js';
 import { createGradingService } from '../grading/grading.service.js';
-import { findPublishedLrExam } from './lr-content.repository.js';
+import { findLrExam } from './lr-content.repository.js';
 import { toLearnerLrExam } from './lr-content.js';
 import { readLrResult, submitLrAttempt, submitLrSchema } from './lr-attempts.service.js';
+import { createLrSessions, saveLrSchema, startLrSchema } from './lr-sessions.service.js';
 
 function parse<T>(schema: ZodType<T>, value: unknown, code = 'VALIDATION_ERROR'): T {
   const result = schema.safeParse(value);
@@ -25,6 +26,7 @@ function parse<T>(schema: ZodType<T>, value: unknown, code = 'VALIDATION_ERROR')
 // Gắn dưới /api/learner. Người học chỉ thao tác trên lượt của chính mình (kiểm ở service).
 export function createAttemptsRouter(deps?: Partial<AttemptsDeps>, db: typeof prisma = prisma) {
   const grading = createGradingService(db, deps?.clock);
+  const lr = createLrSessions(db, deps?.clock);
   const service = createAttemptsService({
     repo: deps?.repo ?? createAttemptsRepository(db),
     storage: deps?.storage ?? supabaseRecordingStorage,
@@ -58,16 +60,43 @@ export function createAttemptsRouter(deps?: Partial<AttemptsDeps>, db: typeof pr
   for (const skill of ['LISTENING', 'READING'] as const) {
     router.get(`/exam-skills/:examSkillId/${skill.toLowerCase()}`, asyncHandler(async (req, res) => {
       const { examSkillId } = parse(examSkillParamSchema, req.params, 'EXAM_SKILL_NOT_FOUND');
-      const rows = await findPublishedLrExam(db, examSkillId, skill);
+      const rows = await findLrExam(db, examSkillId, skill);
       if (!rows) throw new HttpError(404, 'EXAM_SKILL_NOT_FOUND', 'Đề không tồn tại hoặc chưa được đăng.');
       res.setHeader('Cache-Control', 'no-store');
       res.json(toLearnerLrExam(skill, rows, (path) => publicUrl(path) || null));
     }));
   }
 
+  const lrId = (params: unknown) => parse(idParamSchema, params, 'ATTEMPT_NOT_FOUND').id;
+
+  router.post('/lr-attempts/start', asyncHandler(async (req, res) => {
+    const result = await lr.start(uid(req), parse(startLrSchema, req.body));
+    res.status(result.created ? 201 : 200).json(result.session);
+  }));
+
+  router.get('/lr-attempts/:id/session', asyncHandler(async (req, res) => {
+    const session = await lr.read(uid(req), lrId(req.params));
+    if (session.status !== 'IN_PROGRESS') {
+      res.json(session);
+      return;
+    }
+    const rows = await findLrExam(db, session.examSkillId, session.skill, true);
+    if (!rows) throw new HttpError(404, 'EXAM_SKILL_NOT_FOUND', 'Không tìm thấy phiên bản đã lưu.');
+    res.json({ ...session, exam: toLearnerLrExam(session.skill, rows, (path) => publicUrl(path) || null) });
+  }));
+
+  router.patch('/lr-attempts/:id/answers', asyncHandler(async (req, res) => {
+    const { changes } = parse(saveLrSchema, req.body);
+    res.json(await lr.save(uid(req), lrId(req.params), changes));
+  }));
+
+  router.post('/lr-attempts/:id/complete', asyncHandler(async (req, res) => {
+    const { timedOut } = parse(z.object({ timedOut: z.boolean().default(false) }).strict(), req.body ?? {});
+    res.json(await lr.complete(uid(req), lrId(req.params), timedOut));
+  }));
+
   router.post('/lr-attempts', asyncHandler(async (req, res) => {
-    const result = await submitLrAttempt(db, uid(req), parse(submitLrSchema, req.body));
-    res.status(result.created ? 201 : 200).json({ id: result.id });
+    res.json(await submitLrAttempt(db, uid(req), parse(submitLrSchema, req.body)));
   }));
 
   router.get('/lr-attempts/:id', asyncHandler(async (req, res) => {

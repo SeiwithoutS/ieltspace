@@ -2,14 +2,33 @@ import { apiFetch } from "../shared/api";
 import { resolveSkillId } from "./attempt-sync";
 import type { LrExam, LrSkill } from "./lr-exam";
 
-export interface LrSubmission {
+export type LrAnswers = Record<number, string>;
+export type LrChanges = Record<number, { previous: string; value: string }>;
+
+export interface LrStart {
   clientAttemptId: string;
   examSkillId: string;
   mode: "REAL" | "PRACTICE";
   sections: number[];
-  answers: Record<number, string>;
-  elapsedSeconds: number;
+  limitMinutes: number | null;
 }
+
+export interface LrSession {
+  id: string;
+  examId: string;
+  examSkillId: string;
+  skill: LrSkill;
+  mode: LrStart["mode"];
+  status: "IN_PROGRESS" | "COMPLETED" | "ABANDONED";
+  sections: number[];
+  startedAt: string;
+  deadlineAt: string | null;
+  serverNow: string;
+  answers: LrAnswers;
+  conflicts: number[];
+  exam?: LrExam;
+}
+
 export interface LrResultDto {
   id: string;
   examId: string;
@@ -44,13 +63,24 @@ export interface LrResultDto {
   }[];
 }
 
-/** Nộp bài; gửi lại cùng clientAttemptId không tạo lượt thứ hai. */
-export function submitLrAttempt(body: LrSubmission) {
-  return apiFetch<{ id: string }>("/learner/lr-attempts", {
-    method: "POST",
-    json: body,
-  });
+const sessionPath = (id: string) => "/learner/lr-attempts/" + encodeURIComponent(id);
+
+export function startLrAttempt(input: LrStart) {
+  return apiFetch<LrSession>("/learner/lr-attempts/start", { method: "POST", json: input });
 }
+
+export function getLrSession(id: string) {
+  return apiFetch<LrSession>(sessionPath(id) + "/session");
+}
+
+export function saveLrAnswers(id: string, changes: LrChanges, keepalive = false) {
+  return apiFetch<LrSession>(sessionPath(id) + "/answers", { method: "PATCH", json: { changes }, keepalive });
+}
+
+export function completeLrAttempt(id: string, timedOut: boolean) {
+  return apiFetch<LrSession>(sessionPath(id) + "/complete", { method: "POST", json: { timedOut } });
+}
+
 export function getLrResult(id: string) {
   return apiFetch<LrResultDto>(
     "/learner/lr-attempts/" + encodeURIComponent(id),

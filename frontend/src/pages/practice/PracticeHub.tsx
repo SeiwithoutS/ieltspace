@@ -123,7 +123,7 @@ export default function PracticeHub() {
   }, []);
 
   const start = (it: PracticeItem) => {
-    if (!startExam(skillPage(it.skill), it.examId, it.orderNo)) setGuard(true);
+    if (!startExam(skillPage(it.skill), it.examId, { section: it.orderNo, skillId: it.skill === "READING" || it.skill === "LISTENING" ? it.examSkillId : undefined })) setGuard(true);
   };
 
   return (

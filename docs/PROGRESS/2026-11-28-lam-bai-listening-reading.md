@@ -39,7 +39,7 @@ Giới hạn: Cache Storage cần HTTPS hoặc localhost; ưu tiên `priority: "
 
 ## Còn thiếu
 
-- Thang band: đã chạy [27_du_lieu_thang_band_lr.sql](../csdl/27_du_lieu_thang_band_lr.sql) trên CSDL chung ngày 28/11 (3 dòng, mỗi dòng 17 khoảng). Lượt nộp trước đó không được tính lại.
+- Thang band: đã chạy [28_du_lieu_thang_band_lr.sql](../csdl/28_du_lieu_thang_band_lr.sql) trên CSDL chung ngày 28/11 (3 dòng, mỗi dòng 17 khoảng). Lượt nộp trước đó không được tính lại.
 - Lượt chỉ được tạo lúc nộp. Máy chủ chưa giữ giờ và chưa lưu định kỳ (BR-ATTEMPT-001, ATT-01); thời gian làm do client gửi.
 - Trang kết quả hiện transcript (cả hai chế độ, bố cục hai cột theo section) và đoạn chứa đáp án đã nhập. Lời giải từng câu chưa nhập trong đề nên hiện "Đang cập nhật". Đề Cambridge 18 mới đánh dấu đoạn cho 7 câu.
 - Canvas chưa vẽ giao diện làm bài cho TFNG/YNNG, matching, MCQ chọn nhiều, summary có danh sách từ, bảng; đang ghép từ thành phần của canvas, cần duyệt.

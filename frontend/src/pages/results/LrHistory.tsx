@@ -27,11 +27,7 @@ const scopes: Record<StudyResult["scope"], string> = {
   QUESTION_GROUP: "Theo nhóm câu",
 };
 
-export default function LrHistory({
-  sample,
-}: {
-  sample?: readonly StudyResult[];
-}) {
+export default function LrHistory() {
   const [kind, setKind] = useState<ResultKind>("all");
   const [skill, setSkill] = useState<LearnerSkill | "">("");
   return (
@@ -90,7 +86,6 @@ export default function LrHistory({
           key={`${kind}:${skill}`}
           kind={kind}
           skill={skill || undefined}
-          sample={sample}
         />
       </section>
     </div>
@@ -100,24 +95,13 @@ export default function LrHistory({
 function Rows({
   kind,
   skill,
-  sample,
 }: {
   kind: ResultKind;
   skill?: LearnerSkill;
-  sample?: readonly StudyResult[];
 }) {
   const compact = useCompact();
-  const result = useStudyResults(
-    { kind, skill, group: "LR", limit: 15 },
-    Boolean(sample),
-  );
-  const rows =
-    sample?.filter(
-      (item) =>
-        (!skill || item.skill === skill) &&
-        (kind === "all" ||
-          (kind === "band" ? item.band !== null : item.accuracy !== null)),
-    ) ?? result.items;
+  const result = useStudyResults({ kind, skill, group: "LR", limit: 15 });
+  const rows = result.items;
 
   const skillChip = (row: StudyResult) => (
     <>
@@ -162,16 +146,11 @@ function Rows({
       </>
     );
   };
-  // Dữ liệu mẫu không có lượt trên máy chủ: mở màn kết quả mẫu theo canvas.
   const action = (row: StudyResult) => (
     <div className="ws-row-actions">
       <PageLink
         page="ResultLR"
-        query={
-          sample
-            ? "skill=" + row.skill.toLowerCase()
-            : "attempt=" + encodeURIComponent(row.id)
-        }
+        query={"attempt=" + encodeURIComponent(row.id)}
         className="learner-study-button learner-study-primary"
         aria-label={`Xem đáp án bài ${row.title}`}
       >

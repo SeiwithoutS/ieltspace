@@ -10,7 +10,7 @@ const scopes: Record<StudyResult['scope'], string> = {
 
 /** Khối "Bài làm gần đây" ở trang chủ Người học; danh sách đầy đủ ở trang Lịch sử luyện tập. */
 export default function StudyResults() {
-  const { items, loading, error, retry } = useStudyResults({ kind: 'all', limit: 4 }, false);
+  const { items, loading, error, retry } = useStudyResults({ kind: 'all', limit: 4 });
 
   return <section id="gan-day" aria-label="Bài làm gần đây" className="mx-auto max-w-[1200px] px-6 pt-9">
     <div className="flex flex-wrap items-baseline justify-between gap-2">

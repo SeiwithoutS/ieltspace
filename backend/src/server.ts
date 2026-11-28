@@ -6,6 +6,9 @@ import { startAttemptCleanupWorker } from './jobs/attempt-cleanup.js';
 import { startSampleMediaCleanupWorker } from './jobs/sample-media-cleanup.js';
 import { startVocabularyImageCleanupWorker } from './jobs/vocabulary-image-cleanup.js';
 import { runGradingDispatch } from './jobs/grading-dispatch.js';
+import { startCleanupWorker } from './jobs/cleanup-worker.js';
+import { createLrSessions } from './modules/attempts/lr-sessions.service.js';
+import { prisma } from './lib/prisma.js';
 let dispatching = false;
 let gradingDispatch: Promise<void> | undefined;
 function grade() {
@@ -21,11 +24,13 @@ async function dispatch() {
   finally { dispatching = false; }
 }
 let closing = false;
+let stopLrFinalization: ReturnType<typeof startCleanupWorker> | undefined;
 let stopAttemptCleanup: ReturnType<typeof startAttemptCleanupWorker> | undefined;
 let stopSampleMediaCleanup: ReturnType<typeof startSampleMediaCleanupWorker> | undefined;
 let stopVocabularyImageCleanup: ReturnType<typeof startVocabularyImageCleanupWorker> | undefined;
 const server = app.listen(env.port, () => {
   console.log(`Backend: http://localhost:${env.port}/api`);
+  if (!closing) stopLrFinalization = startCleanupWorker(createLrSessions(prisma).finalizeExpired, 5_000, 'LR attempt finalization');
   if (settings.NOTIFICATION_WORKER_ENABLED) void dispatch();
   if (settings.GRADING_WORKER_ENABLED) grade();
   if (settings.ATTEMPT_CLEANUP_WORKER_ENABLED && !closing) stopAttemptCleanup = startAttemptCleanupWorker();
@@ -41,7 +46,7 @@ const shutdown = () => {
   clearInterval(gradingTimer);
   server.close(() => {
     void Promise.allSettled([
-      stopAttemptCleanup?.(), stopSampleMediaCleanup?.(), stopVocabularyImageCleanup?.(), gradingDispatch,
+      stopLrFinalization?.(), stopAttemptCleanup?.(), stopSampleMediaCleanup?.(), stopVocabularyImageCleanup?.(), gradingDispatch,
     ]).then(() => process.exit(0));
   });
   setTimeout(() => process.exit(1), 10_000).unref();

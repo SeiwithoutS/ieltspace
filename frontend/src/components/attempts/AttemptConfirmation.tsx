@@ -22,6 +22,7 @@ interface ConfirmationProps {
   kind: ConfirmationKind;
   skill: string;
   real: boolean;
+  serverObjective?: boolean;
   /** Speaking: trình duyệt không lưu được bản ghi lên đĩa, bản ghi sẽ mất nếu thoát. */
   memoryOnly?: boolean;
   /** Đang tải bản ghi lên và chốt bài: khóa nút, hiện trạng thái. */
@@ -97,6 +98,7 @@ export default function AttemptConfirmation({
   kind: baseKind,
   skill,
   real,
+  serverObjective = false,
   memoryOnly = false,
   busy = false,
   error = "",
@@ -110,7 +112,7 @@ export default function AttemptConfirmation({
   const [askDiscard, setAskDiscard] = useState(false);
   const written = ["Writing", "Speaking"].includes(skill);
   // Hết giờ và Hoàn thành bài W/S cùng hỏi "lưu bài làm không?" (Lưu / Không lưu).
-  const askSave = baseKind === "expired" || (baseKind === "submit" && written);
+  const askSave = (baseKind === "expired" && !serverObjective) || (baseKind === "submit" && written);
   const kind: ConfirmationKind =
     askSave && askDiscard ? "discardConfirm" : baseKind;
   const saveExit = kind === "exit" || kind === "offline";
@@ -136,14 +138,18 @@ export default function AttemptConfirmation({
         : "Nộp phần đã chọn: " + scope,
   };
   const descriptions = {
-    expired: "Đã hết giờ, bạn có muốn lưu bài làm không?",
+    expired: serverObjective
+      ? "Máy chủ sẽ chốt các câu trả lời đã lưu. Bạn có thể mở kết quả khi có kết nối."
+      : "Đã hết giờ, bạn có muốn lưu bài làm không?",
     discardConfirm:
       skill === "Speaking"
         ? "Bài làm và bản ghi âm sẽ bị xóa, không thể khôi phục."
         : "Bài làm sẽ bị xóa, không thể khôi phục.",
     exit: loseRecordings
       ? LOSE_RECORDINGS
-      : skill === "Speaking"
+      : serverObjective
+        ? "Đồng hồ vẫn chạy khi bạn rời đi. Mở mục Đang làm dở để tiếp tục lượt này khi còn giờ."
+        : skill === "Speaking"
         ? "Các câu đã ghi âm được lưu trên máy này. Đồng hồ vẫn chạy khi bạn rời đi. Mở lại đề trên máy này để làm tiếp. " +
           (real
             ? "Câu Part 1 hoặc Part 3 đang nói dở được giữ làm đáp án rồi chuyển sang câu kế, không ghi lại được; Part 2 đang làm dở quay về phần chuẩn bị."
@@ -224,7 +230,7 @@ export default function AttemptConfirmation({
         </>
       )}
       <div className="flex flex-wrap justify-end gap-3">
-        {(kind === "expired" || (kind === "submit" && written)) && (
+        {askSave && kind !== "discardConfirm" && (
           <button
             className="danger"
             disabled={busy}
@@ -263,7 +269,7 @@ export default function AttemptConfirmation({
               : kind === "expired"
                 ? written
                   ? "Lưu"
-                  : "Nộp bài"
+                  : serverObjective ? "Mở kết quả" : "Nộp bài"
                 : written
                   ? "Lưu bài làm"
                   : real

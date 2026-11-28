@@ -34,6 +34,9 @@ import {
   type AttemptOptions,
   type FinishedInfo,
 } from "../../lib/attempts/attempt-draft";
+import { ApiError } from "../../lib/shared/api";
+import { getLrSession, loadLrExam, startLrAttempt, type LrSession } from "../../lib/attempts/lr-api";
+import { visibleSections } from "../../lib/attempts/lr-exam";
 import { clampElapsed } from "../../lib/attempts/finish-flow";
 import { useAttemptTimer } from "./AttemptTimer";
 import {
@@ -42,8 +45,11 @@ import {
 } from "../../lib/attempts/recordings";
 import {
   clearAttemptDraft,
+  clearLrLocalDrafts,
   draftKey,
   loadDraft,
+  readLrLocalDraft,
+  rememberLrLocalDraft,
   speakingBegan,
   speakingEpoch,
   sweepAttemptStorage,
@@ -111,14 +117,25 @@ export default function AttemptSession({
   const skill = page.replace("Test", "");
   // Speaking và Writing có lượt làm trên máy chủ và tính giờ theo mốc tuyệt đối (đồng hồ chạy cả khi rời đi).
   const epoched = skill === "Speaking" || skill === "Writing";
-  // Reading và Listening chưa có lượt trên máy chủ: tự lưu nháp trên máy, đồng hồ dừng khi rời đi.
   const objectiveSkill = skill === "Reading" || skill === "Listening";
-  const query = new URLSearchParams(location.hash.split("?")[1]);
+  const [query] = useState(() => new URLSearchParams(location.hash.split("?")[1]));
   const userId = getAuthUser()?.id;
   const examId = query.get("examId");
-  const key = draftKey(userId, page, examId);
+  const resumeId = objectiveSkill ? query.get("attempt") : null;
+  const lrSkillId = objectiveSkill ? query.get("skillId") : null;
+  const serverObjective = objectiveSkill && !!(resumeId || examId);
+  const key = draftKey(userId, page, resumeId ? "lr:" + resumeId : examId, resumeId ? undefined : lrSkillId ?? undefined);
+  const activeKey = useRef(key);
   const storage = draftStorage();
-  const [draft] = useState(() => readDraft(key, skill, userId, examId));
+  const [draft] = useState(() => resumeId
+    ? readLrLocalDraft(userId, page, resumeId)?.draft ?? null
+    : readDraft(key, skill, userId, examId));
+  const [tabDraftId] = useState(() => serverObjective ? crypto.randomUUID() : undefined);
+  const [lrSession, setLrSession] = useState<LrSession>();
+  const [lrError, setLrError] = useState("");
+  const [lrRetry, setLrRetry] = useState(0);
+  const [lrInitial, setLrInitial] = useState(draft?.state);
+  const lrStartId = useRef<string>();
   const [options, setOptions] = useState<AttemptOptions | undefined>(() => {
     if (!draft) return undefined;
     const legacy = draft.options.limitMinutes === undefined;
@@ -164,7 +181,7 @@ export default function AttemptSession({
   });
   // Vào lại bài Speaking đã hết giờ: hiện hộp hết giờ ngay, không xin micro nữa.
   const [dialog, setDialog] = useState<ConfirmationKind | "start" | "">(() =>
-    !draft
+    !draft && !resumeId
       ? "start"
       : // Đang chờ máy chủ: chưa kết luận hết giờ, sẽ quyết định khi có gốc thời gian.
         !serverAttemptId &&
@@ -208,7 +225,7 @@ export default function AttemptSession({
   }, [skill]);
   useEffect(() => {
     // Speaking và Writing không dùng hộp mất mạng: bài vẫn chạy và tự lưu khi có mạng lại.
-    if (!options || epoched) return;
+    if (!options || epoched || serverObjective) return;
     function offline() {
       setDialog((current) => (current === "expired" ? current : "offline"));
     }
@@ -221,11 +238,15 @@ export default function AttemptSession({
       window.removeEventListener("offline", offline);
       window.removeEventListener("online", online);
     };
-  }, [options, skill]);
+  }, [options, skill, epoched, serverObjective]);
   function exit() {
+    if (serverObjective) {
+      navigate("FullTests");
+      return;
+    }
     navigate(
       "ExamDetail" +
-        (query.has("examId")
+        (!serverObjective && query.has("examId")
           ? "?examId=" + encodeURIComponent(query.get("examId") || "")
           : ""),
     );
@@ -235,13 +256,29 @@ export default function AttemptSession({
     // Từ đây mọi đường ghi draft (autosave, pagehide, unmount) bị chặn.
     ended.current = true;
     window.clearTimeout(writeTimer.current);
-    clearAttemptDraft(userId, page, examId);
-    storage.removeItem(key);
-    if (skill === "Speaking")
-      await purgeRecordings(recordingPrefix(userId, examId));
-    // Dọn lại lần cuối, phòng có bản ghi chen vào trong lúc chờ dọn bản ghi âm.
-    clearAttemptDraft(userId, page, examId);
-    storage.removeItem(key);
+    if (serverObjective) {
+      const id = lrSession?.id ?? resumeId ?? snapshot.current.state?.lr?.id;
+      if (id) clearLrLocalDrafts(userId, page, id);
+      removeLocalDraft();
+    } else {
+      clearAttemptDraft(userId, page, examId);
+      if (skill === "Speaking") {
+        await purgeRecordings(recordingPrefix(userId, examId));
+        clearAttemptDraft(userId, page, examId);
+      }
+    }
+  }
+  function removeLocalDraft() {
+    try {
+      storage.removeItem(activeKey.current);
+    } catch {
+      // Trình duyệt có thể chặn truy cập kho nháp.
+    }
+  }
+  function showLrResult(id: string) {
+    if (ending.current) return;
+    ending.current = true;
+    void clearStored().then(() => navigate("ResultLR?attempt=" + encodeURIComponent(id)));
   }
   // Sau khi hoàn thành/hủy/lưu thoát: không ghi lại draft nữa (kể cả khi trang còn phát snapshot muộn).
   const ended = useRef(redirectDone);
@@ -267,9 +304,9 @@ export default function AttemptSession({
     if (loggedOut.current || isSigningOut() || getAuthUser()?.id !== userId)
       throw new Error("Phiên đăng nhập đã thay đổi");
     const now = Date.now();
-    const epoch = epoched ? startEpoch.current : undefined;
+    const epoch = epoched || serverObjective ? startEpoch.current : undefined;
     storage.setItem(
-      key,
+      activeKey.current,
       JSON.stringify({
         options,
         // Speaking: giây đã dùng tính tại đúng lúc lưu từ mốc tuyệt đối.
@@ -297,7 +334,7 @@ export default function AttemptSession({
     if (objectiveSkill) {
       // Chưa làm gì thì chưa tạo nháp, để vào lại vẫn được chọn chế độ.
       // Đã có nháp thì vẫn ghi khi người học xóa hết, để vào lại không hiện đáp án cũ.
-      if (!draft && !lastWrite.current && !hasProgress(snapshot.current.state)) return;
+      if (!serverObjective && !draft && !lastWrite.current && !hasProgress(snapshot.current.state)) return;
     } else if (
       !epoched ||
       startEpoch.current === undefined ||
@@ -341,6 +378,88 @@ export default function AttemptSession({
   }, [skill, options]);
   // Vào lại bài Speaking đã có lượt trên máy chủ: hỏi máy chủ để lấy gốc thời gian.
   // Chưa hỏi được (mất mạng, lỗi) thì dùng mốc trong nháp, thử lại khi có mạng và áp mốc máy chủ khi hỏi được.
+  useEffect(() => {
+    if (!serverObjective || lrSession || (!options && !resumeId)) return;
+    let live = true;
+    setLrError("");
+    async function prepare() {
+      const lrSkill = skill === "Reading" ? "READING" : "LISTENING";
+      const previous = snapshot.current.state;
+      const id = resumeId ?? previous?.lr?.id;
+      let ready: LrSession;
+      if (id) {
+        ready = await getLrSession(id);
+      } else {
+        const exam = previous?.lr ? undefined : await loadLrExam(examId!, lrSkill);
+        const examSkillId = previous?.lr?.examSkillId ?? exam?.examSkillId;
+        if (!examSkillId) throw new Error("Không tìm thấy phiên bản đề.");
+        const selected = options!;
+        const sections = exam
+          ? visibleSections(exam.sections, selected.mode === "real", selected.parts).map(section => section.orderNo)
+          : selected.parts.map(index => index + 1);
+        if (!live) return;
+        lrStartId.current ??= previous?.lr ? previous.submitId ?? crypto.randomUUID() : crypto.randomUUID();
+        snapshot.current.state = {
+          ...previous,
+          submitId: lrStartId.current,
+          lr: { examSkillId, synced: previous?.lr?.synced ?? {} },
+        };
+        try { writeDraft(true); } catch { /* Vẫn có thể bắt đầu khi trình duyệt chặn nháp. */ }
+        ready = await startLrAttempt({
+          clientAttemptId: lrStartId.current,
+          examSkillId,
+          mode: selected.mode === "real" ? "REAL" : "PRACTICE",
+          sections,
+          limitMinutes: selected.mode === "practice" ? selected.limitMinutes || null : null,
+        });
+        if (ready.status === "IN_PROGRESS") {
+          ready = exam ? { ...ready, exam } : await getLrSession(ready.id);
+        }
+      }
+      if (!live || loggedOut.current || getAuthUser()?.id !== userId) return;
+      if (ready.skill !== lrSkill) throw new Error("Lượt làm thuộc kỹ năng khác.");
+      if (ready.status === "COMPLETED") {
+        showLrResult(ready.id);
+        return;
+      }
+      if (ready.status === "ABANDONED") throw new Error("Lượt làm này đã bị hủy.");
+      const exam = ready.exam;
+      if (!exam) throw new Error("Không tải được đề của lượt làm.");
+      const parts = exam.sections.flatMap((section, index) => ready.sections.includes(section.orderNo) ? [index] : []);
+      const started = Date.parse(ready.startedAt);
+      const seconds = ready.deadlineAt ? Math.round((Date.parse(ready.deadlineAt) - started) / 1000) : 0;
+      const syncedEpoch = Date.now() - Math.max(0, Date.parse(ready.serverNow) - started);
+      const rules: AttemptOptions = { mode: ready.mode === "REAL" ? "real" : "practice", parts, limitMinutes: seconds / 60 };
+
+      const saved = snapshot.current.state;
+      const initial = saved && (!saved.lr?.id || saved.lr.id === ready.id) ? saved : undefined;
+      const stored = { ...initial, lr: { id: ready.id, examSkillId: ready.examSkillId, synced: initial?.lr?.synced ?? {} } };
+      activeKey.current = draftKey(userId, page, "lr:" + ready.id, tabDraftId);
+      try {
+        storage.setItem(activeKey.current, JSON.stringify({
+          options: rules, seconds: Math.floor((Date.now() - syncedEpoch) / 1000),
+          state: stored, savedAt: Date.now(), startedAtEpoch: syncedEpoch,
+        }));
+        rememberLrLocalDraft(userId, page, ready.id, activeKey.current);
+        if (!resumeId && key !== activeKey.current) storage.removeItem(key);
+      } catch {
+        // Kho nháp có thể bị chặn. Mã lượt vẫn nằm trên URL và máy chủ.
+      }
+      const params = new URLSearchParams({ examId: ready.examId, skillId: ready.examSkillId, attempt: ready.id });
+      history.replaceState(history.state, "", "#" + page + "?" + params);
+      startEpoch.current = syncedEpoch;
+      setEpoch(syncedEpoch);
+      setServerLimit(seconds);
+      setOptions(rules);
+      setLrInitial(stored);
+      setLrSession(ready);
+    }
+    void prepare().catch((error: unknown) => {
+      if (live) setLrError(error instanceof Error ? error.message : "Không mở được lượt làm.");
+    });
+    return () => { live = false; };
+  }, [serverObjective, lrSession, options, resumeId, lrRetry]); // Lượt giữ nguyên trên cùng một URL.
+
   useEffect(() => {
     if (!serverAttemptId) return;
     let live = true;
@@ -488,10 +607,12 @@ export default function AttemptSession({
       limitMinutes,
     };
     onFinish?.(result);
-    if (objectiveSkill && snapshot.current.submit) {
+    if (serverObjective) {
       setSubmitError("");
       try {
-        const id = await snapshot.current.submit({ elapsedSeconds });
+        const submit = snapshot.current.submit;
+        if (!submit) throw new Error("Đang mở lượt làm bài. Hãy thử lại.");
+        const id = await submit({ elapsedSeconds, timedOut: dialog === "expired" });
         await clearStored();
         navigate("ResultLR?attempt=" + encodeURIComponent(id));
       } catch (error) {
@@ -499,10 +620,14 @@ export default function AttemptSession({
         ending.current = false;
         ended.current = false;
         setBusy(false);
-        setSubmitError(
-          (error instanceof Error ? error.message : "Không nộp được bài.") +
-            " Bài làm vẫn được giữ trên máy, hãy thử nộp lại.",
-        );
+        if (!(error instanceof ApiError && error.code === "ATTEMPT_TIME_REMAINING")) {
+          setSubmitError(
+            dialog === "expired"
+              ? "Chưa mở được kết quả. Hãy thử lại khi có kết nối."
+              : (error instanceof Error ? error.message : "Không nộp được bài.") +
+                " Bài làm vẫn được giữ trên máy.",
+          );
+        }
       }
       return;
     }
@@ -576,7 +701,7 @@ export default function AttemptSession({
     ended.current = true;
     window.clearTimeout(writeTimer.current);
     await sealRecordings();
-    // "Không lưu": xóa lượt trên máy chủ (lỗi mạng thì xếp hàng xóa sau) rồi dọn dữ liệu trên máy.
+    // "Không lưu": hủy lượt Writing/Speaking rồi dọn dữ liệu trên máy.
     try {
       await snapshot.current.cancel?.();
     } catch {
@@ -596,6 +721,7 @@ export default function AttemptSession({
       } catch {
         // Lưu bản ghi lỗi: draft vẫn ghi; câu thiếu bản ghi sẽ được làm lại khi vào lại.
       }
+      if (ended.current) return;
       writeDraft(true);
       ended.current = true;
       window.clearTimeout(writeTimer.current);
@@ -606,6 +732,20 @@ export default function AttemptSession({
       saving.current = false;
     }
   }
+  useEffect(() => {
+    if (!lrSession || dialog !== "expired") return;
+    const retry = () => { void finish(); };
+    retry();
+    const timer = window.setInterval(() => {
+      if (navigator.onLine && document.visibilityState === "visible") retry();
+    }, 3000);
+    window.addEventListener("online", retry);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("online", retry);
+    };
+  }, [lrSession, dialog]); // finish đọc snapshot mới nhất khi đồng hồ hết giờ.
+
   if (redirectDone) return null;
   if (clock === "checking" || clock === "completed" || clock === "gone")
     return (
@@ -632,13 +772,27 @@ export default function AttemptSession({
           }
         </div>
       )}
-      {options && (
+      {serverObjective && !lrSession && (options || resumeId) && (
+        <div role={lrError ? "alert" : "status"} className="attempt-sans p-8 text-center">
+          <p>{lrError || "Đang mở lượt làm bài…"}</p>
+          {lrError && (
+            <div className="mt-4 flex justify-center gap-3">
+              <button type="button" className="dialog-btn secondary" onClick={exit}>Thoát</button>
+              <button type="button" className="dialog-btn primary" onClick={() => setLrRetry(value => value + 1)}>Thử lại</button>
+            </div>
+          )}
+        </div>
+      )}
+      {options && (!serverObjective || lrSession) && (
         <Screen
           onSnapshot={(value) => {
+            const changed = value.state?.ans !== snapshot.current.state?.ans;
             snapshot.current = value;
-            autosave();
+            autosave(serverObjective && changed);
           }}
-          initialState={draft?.state}
+          initialState={serverObjective ? lrInitial : draft?.state}
+          lrSession={lrSession}
+          onLrCompleted={showLrResult}
           savedAt={savedAt}
           timeText={timer.timeText}
           timeWarn={timer.timeWarn}
@@ -673,6 +827,7 @@ export default function AttemptSession({
       {dialog === "start" && (
         <Popup title="Bắt đầu làm bài" onCancel={exit}>
           <StartTestDialog
+            serverObjective={serverObjective}
             skill={
               page === "ReadingTest"
                 ? "reading"
@@ -697,7 +852,7 @@ export default function AttemptSession({
           />
         </Popup>
       )}
-      {options && dialog && dialog !== "start" && (
+      {options && dialog && dialog !== "start" && (!serverObjective || lrSession) && (
         <Popup
           labelledBy="attempt-confirm-title"
           title={skill}
@@ -705,6 +860,7 @@ export default function AttemptSession({
         >
           <AttemptConfirmation
             kind={dialog}
+            serverObjective={!!lrSession}
             skill={skill}
             real={real}
             busy={busy}

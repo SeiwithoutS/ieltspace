@@ -2,12 +2,16 @@ import { useAccount } from "../../lib/auth/account";
 import LearnerHeader from "../../components/navigation/LearnerHeader";
 import ProfileDetails from "../../components/account/ProfileDetails";
 import Support from "../../components/reports/Support";
-import React from "react";
+import { useEffect } from "react";
 import StudyGoals from "../../components/account/StudyGoals";
 import { styleOf, cssText } from "../../lib/shared/styles";
 
 export default function Profile({ reportId, focusSupport }: { reportId?: string; focusSupport?: boolean }) {
     const account = useAccount();
+    useEffect(() => {
+      if (new URLSearchParams(location.hash.split("?")[1]).get("goals") !== "1") return;
+      document.getElementById("learner-goals-title")?.focus();
+    }, []);
     return (
       <>
         {"\n"}

@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { useAccount } from '../../lib/auth/account';
-import { getStudyDashboard, skillNames, type DashboardRange, type LearnerDashboard, type LearnerSkill } from '../../lib/learner/study-overview';
+import { getStudyDashboard, skillNames, useLearningProgress, type DashboardRange, type LearnerDashboard, type LearnerSkill } from '../../lib/learner/study-overview';
 import LearnerHeader from '../../components/navigation/LearnerHeader';
 import PageLink from '../../components/navigation/PageLink';
 import ActivityCalendar from './ActivityCalendar';
+import GoalProgress from './GoalProgress';
 import '../../components/learner/learner-study.css';
 import './learner-dashboard.css';
 
@@ -42,26 +43,32 @@ export default function StudentHome() {
             onClick={() => setDays(range)}>{range} ngày</button>)}
         </div>
       </div>
-      <DashboardContent key={`${id}:${days}`} days={days} />
+      <DashboardContent key={id} days={days} userId={id} />
       <ActivityCalendar key={id} />
     </main>
   </div>;
 }
 
-function DashboardContent({ days }: { days: DashboardRange }) {
-  const [data, setData] = useState<LearnerDashboard | null>(null);
-  const [error, setError] = useState(false);
+function DashboardContent({ days, userId }: { days: DashboardRange; userId: string }) {
+  const progress = useLearningProgress(userId);
+  const [loaded, setLoaded] = useState<{ range: DashboardRange; data: LearnerDashboard } | null>(null);
+  const data = loaded?.range === days ? loaded.data : null;
+  const [failedRange, setFailedRange] = useState<DashboardRange | null>(null);
   const [retry, setRetry] = useState(0);
   useEffect(() => {
     let active = true;
-    void getStudyDashboard(days).then(result => { if (active) setData(result); })
-      .catch(() => { if (active) setError(true); });
+    void getStudyDashboard(days).then(result => {
+      if (active) {
+        setLoaded({ range: days, data: result });
+        setFailedRange(null);
+      }
+    }).catch(() => { if (active) setFailedRange(days); });
     return () => { active = false; };
   }, [days, retry]);
 
-  if (error) return <div className="learner-study-panel learner-study-state" role="alert">
+  if (failedRange === days) return <div className="learner-study-panel learner-study-state" role="alert">
     <p>Chưa tải được tiến độ học tập.</p>
-    <button type="button" className="learner-study-button" onClick={() => { setError(false); setRetry(value => value + 1); }}>Thử lại</button>
+    <button type="button" className="learner-study-button" onClick={() => { setFailedRange(null); setRetry(value => value + 1); }}>Thử lại</button>
   </div>;
   if (!data) return <p className="learner-study-panel learner-study-state" role="status">Đang tải tiến độ học tập…</p>;
 
@@ -75,6 +82,7 @@ function DashboardContent({ days }: { days: DashboardRange }) {
   const greatestSkill = Math.max(1, ...skills.map(skill => data.skills[skill] ?? 0));
 
   return <>
+    <GoalProgress days={days} latest={data.latestBands ?? {}} progress={progress} />
     <dl className="learner-study-metrics">
       {stats.map(([label, value], index) => <div key={label} className="learner-study-panel learner-study-metric">
         <span className="learner-study-icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none"
@@ -84,7 +92,7 @@ function DashboardContent({ days }: { days: DashboardRange }) {
       </div>)}
     </dl>
     <div className="learner-study-charts">
-      <ActivityChart data={data} />
+      <ActivityChart key={days} data={data} />
       <section className="learner-study-panel dashboard-skills" aria-labelledby="skill-chart-title">
         <h2 id="skill-chart-title">Luyện tập theo kỹ năng</h2>
         <p className="learner-study-muted">Số lượt hoàn thành trong từng kỹ năng.</p>

@@ -8,12 +8,14 @@ export type ResultKind = 'all' | 'band' | 'practice';
 export const resultGroups = { LR: ['LISTENING', 'READING'], WS: ['WRITING', 'SPEAKING'] } as const;
 export type ResultGroup = keyof typeof resultGroups;
 export type DashboardRange = 7 | 30;
+export type LatestBands = Partial<Record<LearnerSkill, { band: number; date: string }>>;
 export type LearnerDashboard = {
   practice: number;
   flashcards: number;
   reviewedWords: number;
   days: { date: string; practice: number; flashcards: number }[];
   skills: Partial<Record<LearnerSkill, number>>;
+  latestBands?: LatestBands;
 };
 
 export type LearnerActivityCalendar = {
@@ -28,6 +30,7 @@ export type LearningProgress = {
   nextDayAt: string;
   goal: GoalValues | null;
   todaySessions: number;
+  todayGoalSessions: number;
   currentStreak: number;
   longestStreak: number;
   checkedInToday: boolean;

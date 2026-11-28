@@ -12,6 +12,7 @@ import {
 import { getAuthUser, navigate } from "../../lib/auth/auth";
 import { DesktopRequiredDialog } from "../../components/exams/TestScreenGuard";
 import { canTakeTest } from "../../lib/shared/device";
+import { examAttemptPath, getInProgress, type InProgressAttempt } from "../../lib/exams/exam-catalog";
 import { inProgressId, listInProgressInfo } from "../../lib/attempts/attempt-storage";
 
 type Ev = {
@@ -50,6 +51,7 @@ type State = {
   form?: FormKey;
   toast?: string;
   screenGuardOpen?: boolean;
+  lrProgress?: InProgressAttempt[];
 };
 
 class ExamDetail extends React.Component<Record<string, unknown>, State> {
@@ -87,7 +89,21 @@ class ExamDetail extends React.Component<Record<string, unknown>, State> {
   }
 
   // Đọc lại bài làm dở khi quay lại tab/trang hoặc draft đổi ở tab khác, không giữ trạng thái cũ.
-  refreshProgress = () => this.forceUpdate();
+  lrOwner?: string;
+  refreshProgress = (event?: Event) => {
+    this.forceUpdate();
+    if (event?.type === "storage" || document.visibilityState !== "visible") return;
+    const owner = getAuthUser()?.id;
+    if (owner !== this.lrOwner) this.setState({ lrProgress: [] });
+    this.lrOwner = owner;
+    if (!owner) {
+      this.setState({ lrProgress: [] });
+      return;
+    }
+    void getInProgress().then(items => {
+      if (this.lrOwner === owner && getAuthUser()?.id === owner) this.setState({ lrProgress: items });
+    }).catch(() => undefined);
+  };
 
   componentDidMount() {
     window.addEventListener("focus", this.refreshProgress);
@@ -103,8 +119,10 @@ class ExamDetail extends React.Component<Record<string, unknown>, State> {
     if (id) {
       this.loadData(id);
     }
+    this.refreshProgress();
   }
   componentWillUnmount() {
+    this.lrOwner = undefined;
     window.removeEventListener("focus", this.refreshProgress);
     window.removeEventListener("pageshow", this.refreshProgress);
     window.removeEventListener("storage", this.refreshProgress);
@@ -311,6 +329,22 @@ class ExamDetail extends React.Component<Record<string, unknown>, State> {
     var rows: Row[] = [],
       start: Start | null = null;
     SET.tests.forEach(function (t) {
+      function lrTarget(k: SkillKey) {
+        const page = k === "L" ? "ListeningTest" : "ReadingTest";
+        const formName = k === "L" ? null : form === "A" ? "ACADEMIC" : "GENERAL";
+        const progress = s.lrProgress?.find(item =>
+          item.examId === t.id && item.skill === (k === "L" ? "LISTENING" : "READING") && item.form === formName,
+        );
+        const slot = k === "L" ? t.slots?.LISTENING
+          : form === "A" ? t.slots?.READING_ACADEMIC : t.slots?.READING_GENERAL;
+        return {
+          progress,
+          path: examAttemptPath(page, t.id, {
+            skillId: progress?.examSkillId ?? slot?.examSkillId,
+            attempt: progress?.skillAttemptId,
+          }),
+        };
+      }
       // examId trong URL được mã hóa để khóa draft (đọc lại bằng URLSearchParams) luôn khớp id gốc.
       var examQuery = t.id ? "?examId=" + encodeURIComponent(t.id) : "";
       var vs = SK.map(function (k) {
@@ -325,13 +359,15 @@ class ExamDetail extends React.Component<Record<string, unknown>, State> {
       if (!start) {
         var fi = vs.indexOf("pub");
         if (fi >= 0) {
-          var startPage = PAGES[SK[fi][0]][0];
+          var startSkill = SK[fi][0];
+          var startPage = PAGES[startSkill][0];
+          const lr = startSkill === "R" || startSkill === "L" ? lrTarget(startSkill) : null;
           start = {
             t: t.name,
-            resume: !!t.id && inProgress.has(inProgressId(startPage, t.id)),
+            resume: lr ? !!lr.progress : !!t.id && inProgress.has(inProgressId(startPage, t.id)),
             pick: function (e?: Ev) {
               stop(e);
-              self.handleStartTest(startPage + examQuery);
+              self.handleStartTest(lr?.path ?? startPage + examQuery);
             },
           };
         }
@@ -353,7 +389,8 @@ class ExamDetail extends React.Component<Record<string, unknown>, State> {
           var v = vs[i];
           var pageName = PAGES[k[0]][0];
           var progress = t.id ? inProgress.get(inProgressId(pageName, t.id)) : undefined;
-          var resume = !!progress;
+          const lr = k[0] === "R" || k[0] === "L" ? lrTarget(k[0]) : null;
+          var resume = lr ? !!lr.progress : !!progress;
           return {
             go: v === "pub",
             soon: v === "draft",
@@ -369,7 +406,7 @@ class ExamDetail extends React.Component<Record<string, unknown>, State> {
               "display: inline-flex; align-items: center; justify-content: center; height: 34px; padding: 0 18px; border-radius: 999px; box-sizing: border-box; font-weight: 600; font-size: 14px; text-decoration: none; white-space: nowrap; border: 1.5px solid #D6D4D0; background: #FFFFFF; color: #352637; cursor: pointer",
             pick: function (e?: Ev) {
               stop(e);
-              self.handleStartTest(pageName + examQuery);
+              self.handleStartTest(lr?.path ?? pageName + examQuery);
             },
           };
         }),

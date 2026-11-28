@@ -22,6 +22,7 @@
 | D18 | Người dùng chốt 20/11, quản trị đợt 2–3. | Giữ toàn bộ lịch sử đăng nhập ứng dụng. Cấm Quản lý tự khóa và tự hạ quyền. Có thể thao tác trên Quản lý khác nếu giữ ít nhất một Quản lý hoạt động. Cấp/thu hồi vai trò Quản lý và khóa/mở tài khoản Quản lý cần mã bảo mật dùng một lần do website gửi. |
 | D19 | Người dùng chốt 20/11, quản trị đợt 4–5. | Mời/xóa Quản lý cần mã bảo mật. Khi xóa, bỏ Auth, tên/email/ảnh, dữ liệu học cá nhân, ghi chú và bài nộp. Giữ ID ẩn danh, điểm/kết quả đã công bố và audit. Dùng hộp xác nhận quản trị hiện có. |
 | D20 | Người dùng chốt 25/11 về cách đếm phiên luyện Writing và Speaking. | Lượt hoàn thành, dù luyện một phần hay cả kỹ năng, tính một phiên và một lượt của kỹ năng đó. Giữ `attempt_type = FULL_SKILL` cho luồng đếm, ghi số thứ tự Task/Part trong `attempts.selected_scope.wsSections`. Lượt cũ thiếu phạm vi hiện `null`. |
+| D21 | Người dùng chốt 28/11 cho khối Tiến độ so với mục tiêu học tập trên Dashboard. | Chỉ khối này so với mục tiêu bằng lượt Thi thật hoàn thành trọn kỹ năng hoặc trọn đề. Thẻ Mục tiêu hôm nay vẫn tính cả lượt luyện theo phần và Flashcard đủ điều kiện. |
 
 ## Điểm mở trước khi triển khai
 

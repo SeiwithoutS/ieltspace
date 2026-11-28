@@ -8,6 +8,8 @@ import {
   getInProgress,
   getPracticeItems,
   coverStyle,
+  examAttemptPath,
+  formLabel,
   fmtCount,
   latestTests,
   skillPage,
@@ -108,11 +110,18 @@ export default function FullTests() {
       return;
     }
     let alive = true;
-    getInProgress()
-      .then((d) => alive && setDoing(d))
-      .catch(() => alive && setDoing([]));
+    const refresh = () => {
+      if (document.visibilityState !== "visible") return;
+      void getInProgress().then((d) => alive && setDoing(d)).catch(() => undefined);
+    };
+    setDoing([]);
+    refresh();
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("focus", refresh);
     return () => {
       alive = false;
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("focus", refresh);
     };
   }, [learner, auth.user?.id]);
 
@@ -204,6 +213,11 @@ export default function FullTests() {
                 <h2 style={styleOf(H2)}>{"Đang làm dở"}</h2>
                 <div style={styleOf(ROW)}>
                   {doing.map((d) => {
+                    const page = skillPage(d.skill);
+                    const route = { skillId: d.examSkillId, attempt: d.skillAttemptId };
+                    const unit = d.skill === "LISTENING" ? "Section " : "Passage ";
+                    const labels = [testTitle(d), formLabel(d.form),
+                      d.mode === "PRACTICE" ? unit + d.sections.join(", ") : "Thi thật"].filter(Boolean);
                     const pct = d.total > 0 ? Math.min(100, Math.round((d.answered / d.total) * 100)) : 0;
                     return (
                       <div
@@ -216,7 +230,7 @@ export default function FullTests() {
                               "font-size: 18px; font-weight: 600; line-height: 1.35; letter-spacing: -0.01em; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden",
                             )}
                           >
-                            {testTitle(d) + (d.sectionOrderNo ? " · " + (d.skill === "LISTENING" ? "Section " : "Passage ") + d.sectionOrderNo : "")}
+                            {labels.join(" · ")}
                           </div>
                         </div>
                         <div style={styleOf("padding: 0 8px; display: flex; flex-direction: column; gap: 6px")}>
@@ -239,10 +253,10 @@ export default function FullTests() {
                         </div>
                         <div style={styleOf("margin-top: auto; padding: 4px 8px 0; display: flex")}>
                           <a
-                            href={"#" + skillPage(d.skill)}
+                            href={"#" + examAttemptPath(page, d.examId, route)}
                             onClick={(e) => {
                               e.preventDefault();
-                              if (!startExam(skillPage(d.skill), d.examId, d.sectionOrderNo ?? undefined)) setGuard(true);
+                              if (!startExam(page, d.examId, route)) setGuard(true);
                             }}
                             style={styleOf(
                               "display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 16px; border-radius: 12px; border: 1.5px solid #D6D4D0; background: #FFFFFF; color: #352637; font-weight: 600; text-decoration: none",
@@ -304,7 +318,7 @@ export default function FullTests() {
                           href={"#" + skillPage(t.skill)}
                           onClick={(e) => {
                             e.preventDefault();
-                            if (!startExam(skillPage(t.skill), t.examId)) setGuard(true);
+                            if (!startExam(skillPage(t.skill), t.examId, { skillId: t.examSkillId })) setGuard(true);
                           }}
                           style={styleOf(
                             "display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 16px; border-radius: 12px; border: 1.5px solid #D6D4D0; background: #FFFFFF; color: #352637; font-weight: 600; text-decoration: none",

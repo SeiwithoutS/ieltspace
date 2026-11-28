@@ -189,6 +189,7 @@ test('Study goals, Flashcard sessions and check-ins persist with independent pro
     assert.equal(progress.flashcards.reviewedWords, 12);
     assert.equal(progress.flashcards.forgottenWords, 1);
     assert.ok(progress.todaySessions >= 3 && progress.todaySessions <= 5);
+    assert.equal(progress.todayGoalSessions, 2);
     assert.equal(progress.currentStreak, 0);
     assert.equal(progress.longestStreak, 2);
     assert.equal(progress.checkedInToday, false);
@@ -198,6 +199,7 @@ test('Study goals, Flashcard sessions and check-ins persist with independent pro
       assert.equal(body.checkedInToday, true);
       assert.equal(body.currentStreak, 1);
       assert.equal(body.todaySessions, progress.todaySessions);
+      assert.equal(body.todayGoalSessions, progress.todayGoalSessions);
       assert.deepEqual(body.checkInDays.find(day => day.date === body.today), { date: body.today, checkedIn: true });
     }
     assert.equal((await db.query('SELECT count(*)::int AS n FROM public.learner_checkins WHERE user_id=$1 AND checkin_date=$2',
@@ -214,6 +216,9 @@ test('Study goals, Flashcard sessions and check-ins persist with independent pro
     const weekly = (await call('/dashboard')).body;
     assert.deepEqual([weekly.practice, weekly.flashcards, weekly.reviewedWords], [3, 3, 12]);
     assert.deepEqual(weekly.skills, { LISTENING: 2, WRITING: 1 });
+    assert.deepEqual(weekly.latestBands, {
+      LISTENING: { band: 0, date: progress.today }, WRITING: { band: 7.5, date: progress.today },
+    });
     assert.equal(weekly.days.length, 7);
     assert.equal(weekly.days.at(-1).date, progress.today);
     assert.equal(weekly.days.reduce((sum, day) => sum + day.practice, 0), 3);
@@ -223,6 +228,7 @@ test('Study goals, Flashcard sessions and check-ins persist with independent pro
     assert.equal(monthly.practice, 4);
     const otherDashboard = (await call('/dashboard', 'get', {}, other)).body;
     assert.deepEqual([otherDashboard.practice, otherDashboard.flashcards, otherDashboard.reviewedWords], [1, 0, 0]);
+    assert.deepEqual(otherDashboard.latestBands, { LISTENING: { band: 8, date: progress.today } });
 
     const calendar = (await call('/activity-calendar')).body;
     assert.equal(calendar.endDate, progress.today);
@@ -244,6 +250,47 @@ test('Study goals, Flashcard sessions and check-ins persist with independent pro
     assert.equal((await call('/activity-calendar', 'get', {}, learner, { year: '2024' })).body.days.length, 0);
     await assert.rejects(call('/activity-calendar', 'get', {}, learner, { year: '2199' }), { code: 'INVALID_ACTIVITY_YEAR' });
     await assert.rejects(call('/activity-calendar', 'get', {}, learner, { year: '2025.5' }), { code: 'INVALID_ACTIVITY_YEAR' });
+
+    const reading = randomUUID();
+    const speaking = randomUUID();
+    await db.query(`INSERT INTO public.exam_skills VALUES
+      ($1,$2,'READING','ACADEMIC'),($3,$2,'SPEAKING',null)`, [reading, exam, speaking]);
+    const olderReading = await saveScore(learner, reading, 'FULL_SKILL', 'COMPLETED', 8, null);
+    await db.query(`UPDATE public.skill_attempts SET completed_at=now() - interval '10 days' WHERE id=$1`, [olderReading]);
+    const draftSpeaking = await saveScore(learner, speaking, 'FULL_SKILL', 'COMPLETED', 8, null);
+    const draftRequest = randomUUID();
+    await db.query(`INSERT INTO public.grading_requests VALUES ($1,$2,'ASSIGNED')`, [draftRequest, draftSpeaking]);
+    await db.query(`INSERT INTO public.grading_reviews VALUES ($1,'DRAFT',null)`, [draftRequest]);
+    await db.query(`UPDATE public.skill_attempts SET completed_at=now() - interval '10 days' WHERE id=$1`, [writingId]);
+    const higherListening = await saveScore(learner, listening, 'FULL_SKILL', 'COMPLETED', 9, null);
+    await db.query(`UPDATE public.skill_attempts SET completed_at=now() - interval '1 hour' WHERE id=$1`, [higherListening]);
+    await saveScore(learner, listening, 'FULL_SKILL', 'COMPLETED', 6, null);
+    const bandWeek = (await call('/dashboard')).body.latestBands;
+    const bandMonth = (await call('/dashboard', 'get', {}, learner, { days: '30' })).body.latestBands;
+    assert.equal(bandWeek.LISTENING.band, 6, 'Latest band takes precedence over the highest band');
+    assert.equal(bandWeek.WRITING.date, progress.today, 'Date of publication determines the range for Writing');
+    assert.equal(bandWeek.READING, undefined);
+    assert.equal(bandMonth.READING.band, 8);
+    assert.equal(bandMonth.SPEAKING, undefined, 'Unpublished grades never reach the dashboard');
+
+    const partialWriting = await saveScore(learner, writing, 'FULL_SKILL', 'COMPLETED', 8.5, null);
+    await db.query(`UPDATE public.skill_attempts SET mode='PRACTICE' WHERE id=$1`, [partialWriting]);
+    const partialReview = randomUUID();
+    await db.query(`INSERT INTO public.grading_requests VALUES ($1,$2,'COMPLETED')`, [partialReview, partialWriting]);
+    await db.query(`INSERT INTO public.grading_reviews VALUES ($1,'PUBLISHED',now())`, [partialReview]);
+    const progressBefore = (await call('/progress')).body;
+
+    const fullExamId = randomUUID();
+    await db.query(`INSERT INTO public.attempts VALUES ($1,$2,$3,'FULL_EXAM','COMPLETED',now())`,
+      [fullExamId, learner, exam]);
+    await db.query(`INSERT INTO public.skill_attempts(id,attempt_id,exam_skill_id,status,completed_at,mode)
+      VALUES ($1,$2,$3,'COMPLETED',now(),'REAL'),($4,$2,$5,'COMPLETED',now(),'REAL')`,
+      [randomUUID(), fullExamId, listening, randomUUID(), reading]);
+    const progressAfter = (await call('/progress')).body;
+    assert.equal(progressAfter.todayGoalSessions, progressBefore.todayGoalSessions + 1);
+    assert.equal((await call('/dashboard')).body.latestBands.WRITING.band, 7.5);
+    assert.ok((await call('/results', 'get', {}, learner, { kind: 'band', skill: 'WRITING' })).body.items
+      .some(row => row.id === partialWriting && row.band === 8.5));
   } finally {
     await db.close();
   }

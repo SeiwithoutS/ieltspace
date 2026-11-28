@@ -153,7 +153,7 @@ export default function PracticeSkillPage({ skill }: { skill: "LISTENING" | "REA
   const suggested = cat.items.slice(0, 4);
 
   const start = (it: PracticeItem) => {
-    if (!startExam(skillPage(it.skill), it.examId, it.orderNo)) setGuard(true);
+    if (!startExam(skillPage(it.skill), it.examId, { section: it.orderNo, skillId: it.examSkillId })) setGuard(true);
   };
   const note = (text: string) => (
     <div style={styleOf("color: #706473; font-size: 14px")}>{text}</div>

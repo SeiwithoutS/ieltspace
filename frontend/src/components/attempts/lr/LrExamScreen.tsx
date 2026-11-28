@@ -11,73 +11,29 @@ import {
   type LrExam,
   type LrSkill,
 } from "../../../lib/attempts/lr-exam";
-import { loadLrExam, submitLrAttempt } from "../../../lib/attempts/lr-api";
+import { completeLrAttempt, saveLrAnswers, type LrAnswers, type LrChanges, type LrSession } from "../../../lib/attempts/lr-api";
+import { lrAnswerChanges, mergeLrReply, restoreLrAnswers } from "../../../lib/attempts/lr-answer-sync";
 import QuestionGroups, { type AnswerApi } from "./QuestionGroups";
 import ReadingPassage from "./ReadingPassage";
 import HighlightPanel from "./HighlightPanel";
 import ListeningPlayer from "./ListeningPlayer";
 
-/** Tải đề theo examId trên URL; không có examId thì dùng đề mẫu. */
 export default function LrExamScreen({
   skill,
   sample,
   ...props
 }: ScreenProps & { skill: LrSkill; sample: LrExam }) {
-  const [exam, setExam] = useState<LrExam>();
-  const [failed, setFailed] = useState("");
-  const [attempt, setAttempt] = useState(0);
+  const exam = props.lrSession?.exam ?? sample;
   const begin = useRef(props.onBegin);
   begin.current = props.onBegin;
-
-  useEffect(() => {
-    let live = true;
-    const examId = new URLSearchParams(location.hash.split("?")[1]).get(
-      "examId",
-    );
-    setFailed("");
-    (examId ? loadLrExam(examId, skill) : Promise.resolve(sample))
-      .then((loaded) => {
-        if (!live) return;
-        setExam(loaded);
-        // Đồng hồ chỉ chạy khi đề đã hiện.
-        begin.current?.();
-      })
-      .catch((error: unknown) => {
-        if (live)
-          setFailed(
-            error instanceof Error ? error.message : "Không tải được đề.",
-          );
-      });
-    return () => {
-      live = false;
-    };
-  }, [skill, sample, attempt]);
-
-  if (!exam)
-    return (
-      <div className="attempt-screen attempt-sans lr-screen items-center justify-center gap-4 p-8 text-center">
-        <div role={failed ? "alert" : "status"}>{failed || "Đang tải đề…"}</div>
-        {failed && (
-          <div className="flex gap-3">
-            <button
-              type="button"
-              className="lr-field cursor-pointer font-semibold"
-              onClick={props.onExit}
-            >
-              Thoát
-            </button>
-            <button
-              type="button"
-              className="lr-field cursor-pointer font-semibold"
-              onClick={() => setAttempt(attempt + 1)}
-            >
-              Thử lại
-            </button>
-          </div>
-        )}
-      </div>
-    );
+  useEffect(() => { begin.current?.(); }, []);
   return <Workspace {...props} skill={skill} exam={exam} />;
+}
+
+function conflictMessage(conflicts: number[]) {
+  return conflicts.length
+    ? "Câu " + [...new Set(conflicts)].join(", ") + " đã được lưu ở tab hoặc thiết bị khác. Hãy kiểm tra lại đáp án."
+    : "";
 }
 
 function useOffline() {
@@ -101,14 +57,58 @@ function Workspace({
 }: ScreenProps & { skill: LrSkill; exam: LrExam }) {
   const reading = skill === "READING";
   const real = props.cheDo !== "practice";
+  const session = props.lrSession;
+  const [restored] = useState(() => session
+    ? restoreLrAnswers(props.initialState?.lr?.synced ?? {}, props.initialState?.ans ?? {}, session.answers)
+    : undefined);
   const [state, setState] = useState<AttemptState>(() => ({
     ...props.initialState,
-    submitId: props.initialState?.submitId ?? crypto.randomUUID(),
+    ...(session && restored ? {
+      ans: restored.answers,
+      lr: { id: session.id, examSkillId: session.examSkillId, synced: session.answers },
+    } : {}),
   }));
-  const patch = useCallback(
-    (next: Partial<AttemptState>) => setState((s) => ({ ...s, ...next })),
-    [],
-  );
+  const stateRef = useRef(state);
+  const patch = useCallback((next: Partial<AttemptState>) => {
+    stateRef.current = { ...stateRef.current, ...next };
+    setState(stateRef.current);
+  }, []);
+  const [saveIssue, setSaveIssue] = useState(() => conflictMessage(restored?.conflicts ?? []));
+  const [serverSavedAt, setServerSavedAt] = useState<number>();
+  const saving = useRef<Promise<LrSession | undefined>>();
+  const unconfirmed = useRef<{ sent: LrAnswers; changes: LrChanges }>();
+  const settled = useRef(false);
+  const completed = useRef(props.onLrCompleted);
+  completed.current = props.onLrCompleted;
+  const sync = useCallback((observe = false, keepalive = false) => {
+    if (!session || settled.current) return Promise.resolve(undefined);
+    if (saving.current) return saving.current;
+    const sent = stateRef.current.ans ?? {};
+    const changes = lrAnswerChanges(stateRef.current.lr?.synced ?? {}, sent);
+    const request = unconfirmed.current ?? { sent, changes };
+    if (!observe && !Object.keys(request.changes).length) return Promise.resolve(undefined);
+    unconfirmed.current = request;
+    saving.current = saveLrAnswers(session.id, request.changes, keepalive).then(reply => {
+      unconfirmed.current = undefined;
+      if (reply.status === "COMPLETED") {
+        settled.current = true;
+        completed.current?.(reply.id);
+      } else if (reply.status === "ABANDONED") {
+        settled.current = true;
+        setSaveIssue("Lượt làm này đã bị hủy ở tab khác.");
+      } else {
+        patch({
+          ans: mergeLrReply(request.sent, stateRef.current.ans ?? {}, reply.answers),
+          lr: { id: session.id, examSkillId: session.examSkillId, synced: reply.answers },
+        });
+        if (reply.conflicts.length) setSaveIssue(conflictMessage(reply.conflicts));
+        if (Object.keys(request.changes).length) setServerSavedAt(Date.now());
+      }
+      return reply;
+    }).finally(() => { saving.current = undefined; });
+    return saving.current;
+  }, [session, patch]);
+
   const [sections] = useState(() =>
     visibleSections(exam.sections, real, props.selectedParts),
   );
@@ -143,20 +143,28 @@ function Workspace({
   useEffect(() => {
     publish.current?.({
       state,
-      // Đề mẫu không có trên máy chủ nên không có gì để chấm.
-      submit: exam.examSkillId
-        ? async ({ elapsedSeconds }) =>
-            (
-              await submitLrAttempt({
-                clientAttemptId: state.submitId!,
-                examSkillId: exam.examSkillId,
-                mode: real ? "REAL" : "PRACTICE",
-                sections: sections.map((s) => s.orderNo),
-                answers: state.ans ?? {},
-                elapsedSeconds,
-              })
-            ).id
-        : undefined,
+      submit: session ? async ({ timedOut = false }) => {
+        if (timedOut) {
+          const reply = await completeLrAttempt(session.id, true);
+          if (reply.status !== "COMPLETED") throw new Error("Lượt làm này đã bị hủy.");
+          settled.current = true;
+          return reply.id;
+        }
+        const first = await sync();
+        if (first?.status === "COMPLETED") return session.id;
+        const latest = await sync();
+        if (latest?.status === "COMPLETED") return session.id;
+        const conflicts = [...(first?.conflicts ?? []), ...(latest?.conflicts ?? [])];
+        if (conflicts.length) throw new Error(conflictMessage(conflicts));
+        const reply = await completeLrAttempt(session.id, false);
+        if (reply.status !== "COMPLETED") throw new Error("Lượt làm này đã bị hủy.");
+        settled.current = true;
+        return reply.id;
+      } : undefined,
+      flush: session ? async () => {
+        await sync();
+        await sync();
+      } : undefined,
       model: {
         scope: sections
           .map(
@@ -171,7 +179,33 @@ function Workspace({
         })),
       },
     });
-  }, [state, sections, exam, real, skill]);
+  }, [state, sections, skill, session, sync]);
+  useEffect(() => {
+    if (!session) return;
+    const save = () => { void sync().catch(() => undefined); };
+    const observe = () => { void sync(true).catch(() => undefined); };
+    const hide = () => {
+      if (document.visibilityState === "hidden") void sync(false, true).catch(() => undefined);
+      else observe();
+    };
+    const leave = () => { void sync(false, true).catch(() => undefined); };
+    save();
+    const timer = window.setInterval(save, 3000);
+    const refresh = window.setInterval(() => {
+      if (document.visibilityState === "visible") observe();
+    }, 15000);
+    window.addEventListener("online", observe);
+    window.addEventListener("pagehide", leave);
+    document.addEventListener("visibilitychange", hide);
+    return () => {
+      window.clearInterval(timer);
+      window.clearInterval(refresh);
+      window.removeEventListener("online", observe);
+      window.removeEventListener("pagehide", leave);
+      document.removeEventListener("visibilitychange", hide);
+    };
+  }, [session, sync]);
+  useEffect(() => { void sync().catch(() => undefined); }, [view, sync]);
 
   /** Chuyển tới section chứa câu rồi đưa con trỏ vào câu đó. */
   const show = useCallback(
@@ -195,7 +229,11 @@ function Workspace({
     answers,
     flags,
     fontSize: fs,
-    setAnswers: (ans) => patch({ ans }),
+    setAnswers: (ans) => {
+      if (props.timeExpired || settled.current) return;
+      setSaveIssue("");
+      patch({ ans });
+    },
     toggleFlag: (n) =>
       patch({
         flag: flags.includes(n) ? flags.filter((x) => x !== n) : [...flags, n],
@@ -261,7 +299,7 @@ function Workspace({
           timeText={props.timeText}
           timeWarn={props.timeWarn}
           countdown={props.countdown}
-          savedAt={props.savedAt}
+          savedAt={session ? serverSavedAt : props.savedAt}
           offline={offline}
           tool={state.congCu ?? "cursor"}
           setTool={(congCu) => patch({ congCu })}
@@ -278,6 +316,9 @@ function Workspace({
           accent={accent}
         />
       </div>
+      {saveIssue && (
+        <div role="status" className="bg-[var(--lr-note)] px-4 py-2 text-sm text-[var(--lr-sub)]">{saveIssue}</div>
+      )}
       {!reading && (
         <ListeningPlayer
           sections={sections}

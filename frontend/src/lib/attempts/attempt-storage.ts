@@ -50,8 +50,9 @@ export function draftKey(
   userId: string | null | undefined,
   page: string,
   examId: string | null | undefined,
+  scope?: string,
 ): string {
-  return JSON.stringify([DRAFT_TAG, userId, page, examId]);
+  return JSON.stringify(scope ? [DRAFT_TAG, userId, page, examId, scope] : [DRAFT_TAG, userId, page, examId]);
 }
 
 function parseKey(
@@ -62,6 +63,7 @@ function parseKey(
     if (
       Array.isArray(value) &&
       value[0] === DRAFT_TAG &&
+      value[4] !== "last-tab" &&
       typeof value[2] === "string" &&
       ATTEMPT_PAGES.includes(value[2])
     )
@@ -141,6 +143,46 @@ export function loadDraft(
     return { draft, expired: false };
   } catch {
     return { draft: null, expired: false };
+  }
+}
+
+/** Mỗi trang giữ bản nháp riêng, kể cả khi hai tab mở cùng lượt trên máy chủ. */
+export function readLrLocalDraft(userId: string | undefined, page: string, id: string) {
+  const exam = "lr:" + id;
+  const pointer = draftKey(userId, page, exam, "last-tab");
+  const stores = defaultStores();
+  try {
+    const preferred = stores.session?.getItem(pointer);
+    const drafts = draftKeys(stores.local).filter(item =>
+      item.userId === userId && item.page === page && item.examId === exam,
+    ).flatMap(item => {
+      const { draft } = loadDraft(item.key, Date.now(), { local: stores.local, session: null });
+      return draft ? [{ key: item.key, draft }] : [];
+    });
+    return drafts.find(item => item.key === preferred) ??
+      drafts.sort((a, b) => (b.draft.savedAt ?? 0) - (a.draft.savedAt ?? 0))[0];
+  } catch {
+    return undefined;
+  }
+}
+
+export function rememberLrLocalDraft(userId: string | undefined, page: string, id: string, key: string) {
+  try {
+    sessionStorage.setItem(draftKey(userId, page, "lr:" + id, "last-tab"), key);
+  } catch {
+    // Khi không có sessionStorage, dùng bản nháp mới nhất trên máy.
+  }
+}
+
+export function clearLrLocalDrafts(userId: string | undefined, page: string, id: string) {
+  const stores = defaultStores();
+  try {
+    for (const item of draftKeys(stores.local))
+      if (item.userId === userId && item.page === page && item.examId === "lr:" + id)
+        stores.local?.removeItem(item.key);
+    stores.session?.removeItem(draftKey(userId, page, "lr:" + id, "last-tab"));
+  } catch {
+    // Bản nháp cũ sẽ hết hạn theo lịch chung.
   }
 }
 

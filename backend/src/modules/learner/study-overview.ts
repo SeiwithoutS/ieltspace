@@ -10,6 +10,7 @@ type ProgressRow = {
   nextDayAt: Date;
   goal: { overall: number | null; listening: number | null; reading: number | null; writing: number | null; speaking: number | null; dailySessions: number } | null;
   todaySessions: number;
+  todayGoalSessions: number;
   checkinDates: string[];
   flashcards: { sessions: number; reviewedWords: number; forgottenWords: number };
 };
@@ -39,6 +40,11 @@ export function summarizeCheckInDays(today: string, dates: string[]) {
   };
 }
 
+// Lượt cũ thiếu mode vẫn có thể xác định phạm vi qua loại lượt và khóa phần.
+const fullSkillScope = Prisma.sql`a.attempt_type IN ('FULL_EXAM','FULL_SKILL')
+  AND sa.section_id IS NULL AND sa.question_group_id IS NULL`;
+const fullTestForGoal = Prisma.sql`${fullSkillScope} AND sa.mode IS DISTINCT FROM 'PRACTICE'`;
+
 export async function readLearningProgress(db: typeof prisma, userId: string) {
   const [row] = await db.$queryRaw<ProgressRow[]>`WITH calendar AS (
       SELECT statement_timestamp() AS measured_at, (statement_timestamp() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS today
@@ -49,6 +55,15 @@ export async function readLearningProgress(db: typeof prisma, userId: string) {
       SELECT 1 FROM public.attempts, calendar
       WHERE user_id=${userId}::uuid AND status='COMPLETED' AND completed_at <= measured_at
         AND completed_at >= (today::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')
+    ), today_goal_attempts AS (
+      SELECT a.id FROM public.attempts a CROSS JOIN calendar
+      WHERE a.user_id=${userId}::uuid AND a.status='COMPLETED' AND a.completed_at <= measured_at
+        AND a.completed_at >= (today::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')
+        AND EXISTS (
+          SELECT 1 FROM public.skill_attempts sa
+          WHERE sa.attempt_id=a.id AND sa.status='COMPLETED'
+            AND sa.completed_at <= measured_at AND ${fullTestForGoal}
+        )
     ), flashcards AS (
       SELECT id, completed_at FROM public.flashcard_sessions, calendar
       WHERE user_id=${userId}::uuid AND completed_at <= measured_at
@@ -63,13 +78,15 @@ export async function readLearningProgress(db: typeof prisma, userId: string) {
         FROM public.study_goals WHERE user_id=${userId}::uuid AND effective_from <= measured_at
         ORDER BY effective_from DESC,id DESC LIMIT 1) AS goal,
       (SELECT count(*)::int FROM today_activities) AS "todaySessions",
+      (SELECT count(*)::int FROM today_goal_attempts) AS "todayGoalSessions",
       coalesce((SELECT jsonb_agg(checkin_date::text) FROM public.learner_checkins
         WHERE user_id=${userId}::uuid AND checkin_date <= today),'[]') AS "checkinDates",
       (SELECT jsonb_build_object('sessions',(SELECT count(*) FROM flashcards),'reviewedWords',count(*),
         'forgottenWords',count(*) FILTER (WHERE self_rating='NOT_REMEMBERED')) FROM latest_reviews) AS flashcards
       FROM calendar`;
   return { today: row.today, nextDayAt: row.nextDayAt, goal: row.goal, flashcards: row.flashcards,
-    todaySessions: row.todaySessions, ...summarizeCheckInDays(row.today, row.checkinDates) };
+    todaySessions: row.todaySessions, todayGoalSessions: row.todayGoalSessions,
+    ...summarizeCheckInDays(row.today, row.checkinDates) };
 }
 
 export const historyQuery = z.object({
@@ -122,12 +139,18 @@ export async function readLearnerActivityCalendar(db: typeof prisma, userId: str
   return row;
 }
 
+const publishedBandAt = Prisma.sql`(SELECT max(rv.published_at)
+  FROM public.grading_requests gr JOIN public.grading_reviews rv ON rv.grading_request_id=gr.id
+  WHERE gr.skill_attempt_id=sa.id AND gr.status='COMPLETED' AND rv.status='PUBLISHED'
+    AND rv.published_at <= statement_timestamp())`;
+
 type DashboardRow = {
   practice: number;
   flashcards: number;
   reviewedWords: number;
   days: { date: string; practice: number; flashcards: number }[];
   skills: Record<string, number>;
+  latestBands: Record<string, { band: number; date: string }>;
 };
 
 export async function readLearnerDashboard(db: typeof prisma, userId: string, days: number) {
@@ -161,12 +184,28 @@ export async function readLearnerDashboard(db: typeof prisma, userId: string, da
       JOIN public.exam_skills sk ON sk.id=sa.exam_skill_id AND sk.exam_id=p.exam_id
       WHERE sa.status='COMPLETED' AND sa.completed_at <= statement_timestamp()
       GROUP BY sk.skill
+    ), latest_bands AS (
+      SELECT DISTINCT ON (sk.skill) sk.skill, sa.band_score::float8 AS band,
+        (score.scored_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date::text AS date
+      FROM public.attempts a JOIN public.skill_attempts sa ON sa.attempt_id=a.id
+      JOIN public.exam_skills sk ON sk.id=sa.exam_skill_id AND sk.exam_id=a.exam_id
+      CROSS JOIN bounds
+      CROSS JOIN LATERAL (
+        SELECT CASE WHEN sk.skill IN ('LISTENING','READING') THEN sa.completed_at
+          ELSE ${publishedBandAt} END AS scored_at
+      ) score
+      WHERE a.user_id=${userId}::uuid AND a.status='COMPLETED' AND sa.status='COMPLETED'
+        AND sa.completed_at <= measured_at AND ${fullTestForGoal} AND sa.band_score BETWEEN 0 AND 9
+        AND score.scored_at BETWEEN (first_day::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh') AND measured_at
+      ORDER BY sk.skill,score.scored_at DESC,sa.completed_at DESC,sa.id DESC
     ) SELECT (SELECT count(*)::int FROM practice) AS practice,
       (SELECT count(*)::int FROM flashcards) AS flashcards,
       (SELECT count(DISTINCT i.vocabulary_id)::int FROM flashcards f JOIN public.flashcard_session_items i
         ON i.session_id=f.id WHERE i.is_reviewed) AS "reviewedWords",
       (SELECT jsonb_agg(to_jsonb(d) ORDER BY d.date) FROM daily d) AS days,
-      coalesce((SELECT jsonb_object_agg(skill, total) FROM skills), '{}') AS skills`;
+      coalesce((SELECT jsonb_object_agg(skill, total) FROM skills), '{}') AS skills,
+      coalesce((SELECT jsonb_object_agg(skill, jsonb_build_object('band', band, 'date', date))
+        FROM latest_bands), '{}') AS "latestBands"`;
   return row;
 }
 
@@ -214,11 +253,8 @@ export async function readLearnerResults(db: typeof prisma, userId: string, quer
     : query.group ? Prisma.sql`true` : Prisma.sql`(band IS NOT NULL OR accuracy IS NOT NULL)`;
   const rows = await db.$queryRaw<HistoryRow[]>`WITH results AS (
       SELECT sa.id, concat_ws(' · ',es.name,e.title) AS title,sa.completed_at,sk.skill,sk.form,a.attempt_type AS scope,
-        CASE WHEN a.attempt_type IN ('FULL_EXAM','FULL_SKILL') AND sa.section_id IS NULL AND sa.question_group_id IS NULL
-          AND sa.band_score BETWEEN 0 AND 9 AND (sk.skill IN ('LISTENING','READING') OR EXISTS (
-            SELECT 1 FROM public.grading_requests gr JOIN public.grading_reviews rv ON rv.grading_request_id=gr.id
-            WHERE gr.skill_attempt_id=sa.id AND gr.status='COMPLETED' AND rv.status='PUBLISHED' AND rv.published_at <= statement_timestamp()
-          )) THEN sa.band_score::float8 END AS band,
+        CASE WHEN ${fullSkillScope} AND sa.band_score BETWEEN 0 AND 9 AND (sk.skill IN ('LISTENING','READING') OR ${publishedBandAt} IS NOT NULL)
+          THEN sa.band_score::float8 END AS band,
         CASE WHEN a.attempt_type IN ('SECTION','QUESTION_GROUP') AND sk.skill IN ('LISTENING','READING')
           AND sa.accuracy BETWEEN 0 AND 100 THEN sa.accuracy::float8 END AS accuracy,
         CASE WHEN sk.skill IN ('LISTENING','READING') THEN sa.correct_count END AS correct,

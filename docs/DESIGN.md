@@ -215,7 +215,9 @@ Màn: StartTestDialog, ReadingTest, ListeningTest, WritingTest, SpeakingTest, Su
 - **Chế độ:** Practice đếm lên, chỉ hiện số câu đúng; Real Test đếm ngược, mới có band. Writing Practice = 1 Task đếm lên; Real Test = 2 Task, 60 phút đếm ngược.
 - **TestTopbar** (một thanh trên duy nhất, đã gộp toolbar): đồng hồ, nút Aa (cỡ chữ 90–150%, gốc 15px, làm tròn 14–22px, ngoại lệ thang chữ), Sáng/Tối. Ở Reading có thêm cụm cố định Highlight / Ghi chú / Xóa highlight. Sáng/Tối chỉ đổi trong lúc làm bài, dùng bảng tối ở mục 2, khóa riêng `ieltspace-test-theme`, không ghi `ieltspace-app`. **TestProgressBar** tính theo Passage/Section; ô số câu có cờ "Xem lại", hộp nộp bài liệt kê câu gắn cờ và câu thiếu.
 - **Reading:** mặc định chia đôi. Công cụ Con trỏ (mặc định) / Highlight (bôi là tô ngay). Mỗi highlight có một ghi chú tùy chọn; cột Highlight bên phải (chip "Highlight n", thẻ đoạn trích + ghi chú, bấm thì cuộn tới vị trí, trạng thái trống có 2 bước hướng dẫn). Lưu cùng "Làm tiếp". 5 màu (nền sáng / nền tối / vạch): Vàng mặc định `#FCE8A6`/`#5C4A14`/`#E0B323`, Xanh lá `#CDEBD5`/`#234A33`/`#3E9A63`, Xanh dương `#D3E2FB`/`#24395E`/`#3B6FD8`, Hồng `#F9D5DE`/`#5A2735`/`#D2577A`, Tím `#E2DAF8`/`#3B3166`/`#7A63D1`.
-- **Listening:** Real Test tự phát, nghe một lần; Practice có phát/dừng, tốc độ, xem transcript sau khi nộp.
+- **Listening:** Real Test tự phát, nghe một lần; Practice có phát/dừng, tốc độ. Sau khi nộp, cả hai chế độ xem được transcript (đổi ngày 28/11/2026, canvas ResultLR còn vẽ Practice).
+- **Lịch sử Listening/Reading (28/11/2026):** dùng lại bảng và thẻ của tab Writing/Speaking (cột Bài, Kỹ năng, Phạm vi, Kết quả), mỗi dòng có nút "Xem đáp án".
+- **Kết quả Reading/Listening (chốt 28/11/2026, khác canvas):** một thẻ, hàng trên là Band, Đúng, Thời gian, Phần đã làm (Thi thật ghi "Full Test") trên nền màu chip và mức thay đổi so với lượt trước cùng kỹ năng, form, chế độ (Thi thật so band, Practice so tỷ lệ đúng); hàng dưới là kết quả theo dạng câu hỏi chia hai cột; bên dưới chọn Passage/Section, Listening chia đôi transcript (trái) và đáp án (phải), mỗi khung cuộn riêng; Reading chỉ có khung đáp án.
 - **Writing:** giấy kẻ dòng, đếm từ (không đổi màu), Notes ngay dưới đề bài của từng Task; Notes chỉ lưu cùng bài và không gửi cho Giáo viên.
 - **Thoát / mất mạng:** đồng hồ dừng ở cả hai chế độ; hộp "Lưu và thoát?" trong SubmitDialogs; ConnectionBanner báo mất mạng; tạm lưu và "Làm tiếp" ở Landing. Chưa đăng nhập thì chuyển Login rồi quay về đề.
 
@@ -352,7 +354,7 @@ Chuẩn lấy từ luồng đã hiệu chỉnh: **AdminExams → AdminExamSet �
 | Loại | Kích thước | Màu |
 |---|---|---|
 | Trạng thái nội dung | cao 26, `0 10`, 13/600, bo 999 | Công khai `#DCEDE2`/`#2E6A48`; Bản nháp `#FBEDBF`/`#7A5A0E`; Đã ẩn `#F3F0EA`/`#706473` |
-| Kỹ năng L/R/W/S | cao 26 hoặc 22, `0 8–10`, 13/600 | Cặp màu kỹ năng ở mục 2, **luôn kèm chữ cái và tên** |
+| Kỹ năng L/R/W/S | cao 26 hoặc 22, `0 8–10`, 13/600 | Cặp màu kỹ năng ở mục 2, **chỉ ghi tên đầy đủ, không kèm chữ cái** (ở lịch sử Người học, đổi 28/11/2026) |
 | Phân loại (Academic, General...) | cao 22, `0 8`, 13/600 | teal / orange ở "Token bổ sung" |
 | Thẻ lọc/tag | cao 26, `0 10`, 12/600, viền 1px `#D6D4D0`, nền trắng | chữ `#4B3D4D` |
 | Số lượng/chưa đọc | tối thiểu 18, 11/700, bo 999 | nền `#E5604A` hoặc `#C0412A`, chữ trắng |
@@ -545,7 +547,7 @@ Cùng khung 15.0, xuất hiện từ lịch sử W/S và trang xác nhận. Tiê
 
 Bảng theo mục 12.3 trong thẻ panel bo 22 (tiêu đề cột 13/600 nền `#FAF9F5`, ô padding `12 16`). Cột: **Bài** (tên + "Hoàn thành dd/MM HH:mm") · **Kỹ năng** · **Trạng thái** (chip + chấm "Mới" 8px `#E5604A`) · **Nội dung bài** (hạn lưu: "Giữ đến dd/MM", "Tạm giữ", "Nội dung đã hết hạn") · **Thao tác** (tiêu đề ẩn bằng `sr-only`). Cột Thao tác: nút chính cao 34, padding `0 12`, 13/600, bo 999, viền 1.5px, cạnh MenuButton.
 
-**Dưới 768px** bảng đổi sang danh sách thẻ dọc (`ul.ws-card-list`, mục 11): mỗi bài một thẻ bo 16 (thẻ nằm trong panel bo 22), viền 1.5px `--study-line`, padding 14, gap 12 giữa các thẻ. Trong thẻ: tên bài (15/600) và "Hoàn thành dd/MM HH:mm"; hàng chip kỹ năng và trạng thái (kèm chấm "Mới"); dòng "Nội dung bài" (nhãn muted, giá trị bên phải); hàng thao tác ngăn bằng vạch 1px, nút chính cao 40 và MenuButton ba chấm giống bảng. Hành vi nút, menu, popup không đổi. Chip kỹ năng ở cả bảng lẫn thẻ kèm chữ cái L/R/W/S (chữ cái `aria-hidden`, tên kỹ năng vẫn đọc được) theo 12.5.
+**Dưới 768px** bảng đổi sang danh sách thẻ dọc (`ul.ws-card-list`, mục 11): mỗi bài một thẻ bo 16 (thẻ nằm trong panel bo 22), viền 1.5px `--study-line`, padding 14, gap 12 giữa các thẻ. Trong thẻ: tên bài (15/600) và "Hoàn thành dd/MM HH:mm"; hàng chip kỹ năng và trạng thái (kèm chấm "Mới"); dòng "Nội dung bài" (nhãn muted, giá trị bên phải); hàng thao tác ngăn bằng vạch 1px, nút chính cao 40 và MenuButton ba chấm giống bảng. Hành vi nút, menu, popup không đổi. Chip kỹ năng ở cả bảng lẫn thẻ chỉ ghi tên đầy đủ (đổi 28/11/2026)
 
 Tên trạng thái chấm theo BUSINESS_RULES: `WAITING_ASSIGNMENT` = "Chờ phân công", `ASSIGNED` = "Đang chấm" (không dùng "Chờ chấm").
 
@@ -593,7 +595,7 @@ Chưa có màn nào trong mục 15 trên canvas "IELTSpace · Giao diện". Vi�
 | 6 | Ô chọn thời gian khóa: 12.2 ghi chữ `#8E8392` | Chữ ink vì là thông tin cần đọc | Giữ ink, ngoại lệ so với 12.2 (đã ghi ở 15.4) |
 | 7 | Nhãn trạng thái mục 6 có "Chờ chấm" | `ws-history.ts` dùng "Chờ phân công" / "Đang chấm" | Thống nhất: `WAITING_ASSIGNMENT` = "Chờ phân công", `ASSIGNED` = "Đang chấm"; đã sửa mục 6 |
 | 8 | MyWS dưới 768px: mục 11 ghi chuyển danh sách thẻ | Trước đây bảng cuộn ngang | Đã làm thẻ dọc dưới 768px, bảng từ 768px (xem 15.9) |
-| 9 | Chip kỹ năng ở MyWS cần kèm chữ cái L/R/W/S (12.5) | Trước đây chỉ có tên | Đã kèm chữ cái (xem 15.9) |
+| 9 | Chip kỹ năng ở MyWS cần kèm chữ cái L/R/W/S (12.5) | Trước đây chỉ có tên | Đã bỏ chữ cái ngày 28/11/2026, chỉ ghi tên |
 | 10 | Phần cũ của SubmitDialogs/`.attempt-card` (`question-chip` cao 36, `mode-badge` 12/700, `#A12A2A`, tooltip `#26272B`) lệch thang | Thuộc canvas Reading/Listening, chưa đụng | **Để mở, ngoài phạm vi đợt này** (sửa cùng đợt SubmitDialogs) |
 | 11 | Panel `learner-study-panel` (dùng chung, bao cả MyWS) viền 1px | Dùng chung nhiều trang người học, chưa đụng | **Để mở, ngoài phạm vi đợt này** (đổi 1.5px toàn bộ cùng lúc) |
 | 12 | Màu nền/chữ trong style React (không qua `styleOf`) của StartTestDialog và bảng màu riêng của WritingTest không tự đổi theo `dark-palette.json` | WritingTest tự chọn bảng tối; StartTestDialog dùng biến `--attempt-*` cho phần lớn | **Để mở, ngoài phạm vi đợt này** (dọn khi chốt dark mode màn làm bài) |

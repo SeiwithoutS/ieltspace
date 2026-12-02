@@ -111,7 +111,7 @@ export default function TopicCombobox({
           <span
             aria-hidden="true"
             style={styleOf(
-              "position: absolute; right: 14px; top: 14px; display: flex; color: #706473; pointer-events: none",
+              "position: absolute; right: 14px; top: 14px; display: " + (disabled ? "none" : "flex") + "; color: #706473; pointer-events: none",
             )}
           >
             <svg

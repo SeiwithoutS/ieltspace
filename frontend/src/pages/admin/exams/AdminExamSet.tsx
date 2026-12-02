@@ -50,6 +50,9 @@ import {
   type UiTest,
 } from "../../../lib/exams/exam-admin";
 import SkillHistoryDrawer from "../../../components/exams/SkillHistoryDrawer";
+import WsImportDialog from "../../../components/exams/WsImportDialog";
+import type { WsSkill } from "../../../lib/exams/ws-import";
+import type { WsImportResult } from "../../../lib/exams/ws-import-apply";
 import { TOAST_MS } from "../../../lib/shared/toast";
 
 type Ev = React.SyntheticEvent | null | undefined;
@@ -67,6 +70,10 @@ type UndoAction =
       draftId: string;
       nm: string;
       tName: string;
+    }
+  | {
+      action: "wsImport";
+      undo: () => Promise<ExamSetAdmin>;
     };
 type MenuPos = { l: number; t: number; b: number; up: boolean };
 type MenuItem = {
@@ -111,6 +118,7 @@ type State = {
   toast: string;
   flash: string;
   undoAction: UndoAction | null;
+  wsImport: WsSkill | null;
   toastLink: string | null;
   delSkillTarget: DelSkillTarget | null;
   historySkillId: string | null;
@@ -164,6 +172,7 @@ class AdminExamSet extends React.Component<Record<string, unknown>, State> {
     toast: "",
     flash: "",
     undoAction: null,
+    wsImport: null,
     toastLink: null,
     delSkillTarget: null,
     historySkillId: null,
@@ -173,6 +182,21 @@ class AdminExamSet extends React.Component<Record<string, unknown>, State> {
   _key?: (e: KeyboardEvent) => void;
   _scr?: () => void;
   _t?: ReturnType<typeof setTimeout>;
+
+  // Sau khi nhập xlsx Writing/Speaking: cập nhật bộ đề, nháy dòng Test và hiện thông báo có Hoàn tác.
+  handleWsImported = (result: WsImportResult) => {
+    clearTimeout(this._t);
+    this.setState({
+      apiSet: result.set,
+      flash: result.testName,
+      toast: "Đã nhập " + result.skillName + " vào " + result.testName + ".",
+      undoAction: { action: "wsImport", undo: result.undo },
+      toastLink: null,
+    });
+    this._t = setTimeout(() => {
+      this.setState({ toast: "", undoAction: null });
+    }, TOAST_MS);
+  };
 
   loadData = async (id?: string) => {
     var setId = id || this.state.id || "";
@@ -352,12 +376,14 @@ class AdminExamSet extends React.Component<Record<string, unknown>, State> {
         kinds: kinds,
         tone: `skill-${k[0]}` as `skill-${SkillKey}`,
         canImp: true,
-        impDisabled: true,
+        // Listening/Reading còn khóa trong khi nâng cấp định dạng xlsx (O-L3). Writing/Speaking nhập được.
+        impDisabled: i < 2,
         impHref: "#",
         imp: function (e: Ev) {
           stop(e);
           keep(e);
-          // O-L3: Khóa nút Nhập xlsx trong khi nâng cấp định dạng
+          if (i === 2) self.setState({ wsImport: "WRITING" });
+          else if (i === 3) self.setState({ wsImport: "SPEAKING" });
         },
         pick: function (e: Ev) {
           stop(e);
@@ -1079,6 +1105,10 @@ class AdminExamSet extends React.Component<Record<string, unknown>, State> {
             await deleteSkill(u.draftId);
             await me.loadData();
             toastSet("Đã hoàn tác tạo kỹ năng.");
+          } else if (u.action === "wsImport") {
+            res = await u.undo();
+            self.setState({ apiSet: res });
+            toastSet("Đã hoàn tác nhập xlsx.");
           }
         } catch (err) {
           toastSet(errorInfo(err).message || "Không thể hoàn tác.");
@@ -1325,8 +1355,12 @@ class AdminExamSet extends React.Component<Record<string, unknown>, State> {
                           size="xs"
                           href={t.impHref}
                           onClick={t.imp}
-                          title="Đang nâng cấp định dạng xlsx cho kỹ năng này"
-                          aria-disabled="true"
+                          title={
+                            t.impDisabled
+                              ? "Đang nâng cấp định dạng xlsx cho kỹ năng này"
+                              : "Nhập một đề từ tệp Excel"
+                          }
+                          aria-disabled={t.impDisabled ? "true" : undefined}
                           className="press ex-imp"
                         >
                           <Icon name="upload" size={13} />
@@ -1587,6 +1621,17 @@ class AdminExamSet extends React.Component<Record<string, unknown>, State> {
           </Toast>
         </StaffLayout>
         {"\n"}
+        {this.state.apiSet && this.state.wsImport ? (
+          <WsImportDialog
+            open
+            skill={this.state.wsImport}
+            set={this.state.apiSet}
+            onClose={() => {
+              this.setState({ wsImport: null });
+            }}
+            onImported={this.handleWsImported}
+          />
+        ) : null}
         <SkillHistoryDrawer
           isOpen={!!this.state.historyOpen}
           onClose={() => {

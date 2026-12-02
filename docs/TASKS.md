@@ -1,6 +1,19 @@
 # Công việc triển khai MVP
 
-Các dòng là backlog đề xuất, trạng thái ban đầu **TODO**. Cột “Xong khi” là điều kiện để nghiệm thu từng việc. Kết quả thực chạy ghi theo mã task trong thư mục PROGRESS.
+Các dòng là backlog đề xuất; cột “Xong khi” là điều kiện nghiệm thu. Trạng thái thực tế tính đến 02/12/2026 nằm ở mục “Trạng thái tổng quan” bên dưới; các dòng không ghi “Xong” hay “Chưa” đã có mã chạy nhưng chưa nghiệm thu bằng dịch vụ thật. Cột “Xong khi” là điều kiện để nghiệm thu từng việc. Kết quả thực chạy ghi theo mã task trong thư mục PROGRESS.
+
+## Trạng thái tổng quan (02/12/2026)
+
+| Nhóm | Trạng thái |
+|---|---|
+| AUTH, PROFILE, RS-A*, VOC, STAT, GOAL, NOTIF, SAMPLE | Đã có mã và API thật; còn nghiệm thu bằng dịch vụ thật (AUTH-01/02) |
+| EXAM, QLBD, WSE, LRE, GQ, CT, RT | Xong; riêng CT-15 là backlog |
+| ATT, SPK, WS, CREDIT, GRADE, USER | Đã nối; SPK-18 (kiểm tay trên DB thật) còn mở |
+| IMPORT-01..03 và nút Nhập xlsx đề thi | **Chưa làm** (nút L/R đang khóa, thư mục `modules/imports` trống) |
+| Trang giới thiệu cho Khách (`Main.tsx`) | **Chưa nối API** |
+| AI tạo đề từ tài liệu | **Chưa làm**, chỉ có [plan](PLAN_AI_TAO_DE_TU_TAI_LIEU.md) |
+
+Chi tiết xem [báo cáo 28/11](PROGRESS/2026-11-28-tong-hop.md).
 
 [Kế hoạch và kết quả sáu đợt người học](PROGRESS/2026-11-20-tong-ket.md#kế-hoạch-và-kết-quả-sáu-đợt-người-học)
 
@@ -16,6 +29,7 @@ Các dòng là backlog đề xuất, trạng thái ban đầu **TODO**. Cột �
 | IMPORT-01 | Kiểm tra XLSX Reading và asset | EXAM-01 | Báo đúng sheet, dòng, trường cho dải số sai hoặc ảnh thiếu. File lỗi giữ nguyên nháp. |
 | IMPORT-02 | Ghi lô Reading đã hợp lệ | IMPORT-01 | Ghi một giao dịch. Retry cùng request_key giữ nguyên số câu và đáp án. |
 | IMPORT-03 | Ánh xạ ba mẫu còn lại | IMPORT-02 | Listening giữ mốc transcript, Writing giữ form theo Task, Speaking giữ cue card và thời lượng theo Part. Kiểm tra độc lập từng mẫu. |
+| IMPORT-04 | Nhập xlsx Writing/Speaking từ trang Chi tiết bộ đề | EXAM-01, WSE-05 | **Xong phần mã (02/12/2026), chờ thử tay.** Nút Nhập xlsx ở cột Writing/Speaking mở hộp nhập: đọc và kiểm tra tệp ngay trên trình duyệt (`lib/exams/ws-import.ts`, lỗi báo theo sheet, dòng, cột), cột `test_no` chọn Test (Test kế tiếp được tạo mới), rồi lưu bản nháp qua API hiện có (E2/E3). Ghi đè bản nháp cũ hoặc tạo bản sửa từ bản đã đăng, có Hoàn tác. Ảnh Task 1 tải lên trong editor sau. Mẫu: `frontend/public/templates/mau-de-writing.xlsx`, `mau-de-speaking.xlsx`. Listening/Reading vẫn khóa. 11 test `tests/ws-import.test.mjs`. |
 | EXAM-02 | Phát hành nháp và cung cấp đề cho Người học | EXAM-01 | Người học chỉ mở nội dung được công khai. Payload làm bài không chứa đáp án hoặc evidence. |
 | ATT-01 | Lưu và tiếp tục lượt làm | EXAM-02 | F5 khôi phục câu trả lời và hạn máy chủ. Hết giờ chốt phần đã lưu. |
 | ATT-02 | Chấm Reading/Listening | ATT-01, DB-02 | Bài luyện tính cả câu bỏ trống vào mẫu số. Đề đủ cấu trúc chọn đúng thang band. |

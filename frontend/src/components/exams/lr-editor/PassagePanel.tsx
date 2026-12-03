@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import type { LrEditorState, LrPassageState } from '../../../lib/exams/lr-editor/types.ts';
 import { LET } from '../../../lib/exams/lr-editor/constants.ts';
 import type { ExplainRow } from '../../../lib/exams/lr-editor/explain.ts';
@@ -18,7 +18,8 @@ export type PassagePanelProps = {
     rows: ExplainRow[];
     selected: ExplainRow | null;
     onSelectPara: (paraIdx: number) => void;
-    onAddKey: (text: string) => void;
+    /** Bôi đen một cụm trong đoạn `paraIdx`: thêm key phrase và gán luôn đoạn đó cho câu đang chọn. */
+    onAddKey: (text: string, paraIdx: number) => void;
     onSelectQuestion: (rowIdx: number) => void;
   };
 };
@@ -108,6 +109,8 @@ export default function PassagePanel({
     });
   }
 
+  // Thời điểm vừa bôi đen xong, để cú nhấp đi kèm không bị xử lý như chọn đoạn lần nữa.
+  const lastSelectAt = useRef(0);
   const [pasteOpen, setPasteOpen] = useState(false);
   const [pasteText, setPasteText] = useState('');
 
@@ -125,14 +128,25 @@ export default function PassagePanel({
     setPasteOpen(false);
   }
 
-  function renderHighlighted(text: string, keys: string[]) {
-    const ks = keys.filter(Boolean);
+  const squash = (s: string) => s.replace(/\s+/g, ' ').trim().toLowerCase();
+
+  // Tô sáng mọi key phrase của các câu trỏ tới đoạn này; key của câu đang chọn tô đậm hơn.
+  function renderHighlighted(text: string, keys: string[], strongKeys: string[] = []) {
+    const ks = Array.from(new Set(keys.map((k) => k.trim()).filter(Boolean)));
     if (ks.length === 0) return text;
-    const esc = ks.map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    // Khoảng trắng trong key khớp mọi khoảng trắng/xuống dòng trong đoạn.
+    const esc = ks.map((k) =>
+      k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+'),
+    );
     const re = new RegExp(`(${esc.join('|')})`, 'gi');
+    const strong = new Set(strongKeys.map(squash));
+    // split với nhóm bắt: phần tử lẻ là chỗ khớp key.
     return text.split(re).map((part, i) =>
-      ks.some((k) => k.toLowerCase() === part.toLowerCase()) ? (
-        <mark key={i} className="bg-[#FBEBB0] text-inherit rounded px-0.5">
+      i % 2 === 1 ? (
+        <mark
+          key={i}
+          className={`${strong.has(squash(part)) ? 'bg-[#F5C84C]' : 'bg-[#FBEBB0]'} text-inherit rounded px-0.5`}
+        >
           {part}
         </mark>
       ) : (
@@ -272,12 +286,16 @@ export default function PassagePanel({
               return (
                 <div
                   key={idx}
-                  onClick={() => !readOnly && explain.selected && explain.onSelectPara(idx)}
+                  onClick={() => {
+                    if (Date.now() - lastSelectAt.current < 400) return;
+                    if (!readOnly && explain.selected) explain.onSelectPara(idx);
+                  }}
                   onMouseUp={() => {
                     if (readOnly || !explain.selected) return;
-                    const t = window.getSelection()?.toString().trim() ?? '';
-                    if (t && t.length <= 160 && text.toLowerCase().includes(t.toLowerCase())) {
-                      explain.onAddKey(t);
+                    const t = (window.getSelection()?.toString() ?? '').replace(/\s+/g, ' ').trim();
+                    if (t && t.length <= 160 && squash(text).includes(t.toLowerCase())) {
+                      lastSelectAt.current = Date.now();
+                      explain.onAddKey(t, idx);
                     }
                   }}
                   className={`flex gap-3 p-3.5 rounded-2xl bg-white cursor-pointer border border-solid ${
@@ -293,7 +311,11 @@ export default function PassagePanel({
                   </span>
                   <div className="min-w-0 flex-1">
                     <p className="text-[15px] leading-relaxed text-[#352637] whitespace-pre-wrap">
-                      {renderHighlighted(text, explain.selected && isSel ? explain.selected.keys : linked.flatMap((r) => r.keys))}
+                      {renderHighlighted(
+                        text,
+                        linked.flatMap((r) => r.keys),
+                        isSel && explain.selected ? explain.selected.keys : [],
+                      )}
                     </p>
                     {linked.length > 0 && (
                       <div className="mt-1.5 flex flex-wrap gap-x-3">

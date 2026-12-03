@@ -2,6 +2,8 @@
 
 # Bàn giao dự án IELTSpace
 
+> **Lưu ý 02/12/2026:** tài liệu này là ảnh chụp ngày 07/11. Nhiều mục “chưa có” bên dưới (nghiệp vụ học tập, worker, Storage upload, Google OAuth) đã được làm. Trạng thái hiện tại xem [PRD](PRD.md#hiện-trạng-để-lập-kế-hoạch) và [TASKS](TASKS.md).
+
 Ngày rà soát: 07/11/2026. Tài liệu nội bộ cho người phát triển và AI agent. Không chứa thông tin kết nối thật. Đây là ảnh chụp trạng thái code hiện tại, không khẳng định mọi giao diện đã có backend.
 
 ## Cây thư mục toàn bộ mã nguồn

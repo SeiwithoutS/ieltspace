@@ -3151,7 +3151,7 @@ renderVals(): WritingView {
                         value={v.F.essayType}
                         onChange={v.F.setEssayType}
                         disabled={!v.F.canEdit}
-                        style={styleOf("box-sizing: border-box; width: 100%; min-width: 0; padding: 10px 12px; border: 1.5px solid #8E8392; border-radius: 10px; background: #FFFFFF; color: #352637; font: inherit; font-size: 14px; line-height: 1.6; outline-color: #2963CC")}
+                        className="ui-control ui-control--lg"
                       >
                         <option value={""}>{"Chưa chọn"}</option>
                         {(v.F.essayOptions || []).map((o) => (

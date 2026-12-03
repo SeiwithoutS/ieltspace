@@ -94,7 +94,6 @@ function AnswerField({
       type="text"
       autoComplete="off"
       spellCheck={false}
-      placeholder="nhập đáp án"
       maxLength={200}
       className="lr-field w-[160px]"
       onChange={(e) => setOne(api, n, e.target.value)}
@@ -471,13 +470,16 @@ export default function QuestionGroups({
             <div className="inline-flex h-[30px] items-center rounded-full bg-[var(--lr-sel)] px-3 text-[13px] font-bold text-[var(--lr-link)]">
               Questions {range}
             </div>
-            <div className="mt-2 whitespace-pre-line text-sm text-[var(--lr-muted)]">
+            <div className="mt-2 whitespace-pre-line text-sm font-bold text-[var(--lr-ink)]">
               {group.instruction}
             </div>
           </div>
         ) : (
           <div className="lr-overline">
-            Questions {range} · {group.instruction}
+            Questions {range} ·{" "}
+            <span className="font-extrabold text-[var(--lr-ink)]">
+              {group.instruction}
+            </span>
           </div>
         )}
         {/* Hình của Listening nằm ở cột riêng; Reading đặt ngay trên nhóm câu. */}

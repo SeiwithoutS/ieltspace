@@ -7,12 +7,12 @@ Trình duyệt chạy React 18 và Vite 5. Backend là một dịch vụ Node.js
 | Vị trí | Trách nhiệm hiện tại hoặc dự kiến |
 |---|---|
 | `frontend/src/main.tsx`, `app/` | Khởi động ứng dụng, chọn trang, điều hướng theo phiên và vai trò. |
-| `frontend/src/pages/`, `components/` | Màn hình theo nghiệp vụ và thành phần dùng lại. Nhiều trang còn dùng dữ liệu mẫu trong trình duyệt. |
+| `frontend/src/pages/`, `components/` | Màn hình theo nghiệp vụ và thành phần dùng lại. Hầu hết trang đã gọi API thật; còn dùng dữ liệu mẫu ở trang giới thiệu `Main.tsx` và các hộp nhập xlsx đề thi. |
 | `frontend/src/lib/` | Logic theo tính năng trong `auth/`, `attempts/`, `exams/`, `notifications/`, `samples/` và `vocabulary/`. Client HTTP và các tiện ích dùng chung nằm trong `shared/`. |
 | `frontend/src/assets/`, `styles/` | Tài nguyên giao diện, gồm bảng màu tối ở `assets/theme/` và CSS dùng chung. |
 | `backend/src/app.ts`, `routes.ts` | CORS, cookie, JSON, mount Auth và health, sau cùng xử lý 404/lỗi. |
-| `backend/src/modules/auth/`, `middleware/`, `lib/` | Route xác thực đang hoạt động, kiểm tra hồ sơ/quyền, kết nối Prisma và Supabase. |
-| `backend/src/modules/`, `jobs/`, `integrations/storage/` | Ranh giới cho exams, attempts, grading, imports và các nghiệp vụ khác. Các thư mục khung chưa chứng minh có chức năng chạy được. |
+| `backend/src/modules/auth/`, `middleware/`, `lib/` | Route xác thực, kiểm tra hồ sơ/quyền, kết nối Prisma và Supabase. |
+| `backend/src/modules/`, `jobs/`, `integrations/storage/` | Module đang chạy: exams, attempts, grading, learner, notifications, samples, statistics, support, users, vocabulary. `imports`, `motivation`, `reports` còn là thư mục rỗng. |
 | `backend/prisma/` | Schema đọc hồ sơ. Thư mục migrations là nơi quản lý SQL triển khai trong tương lai. |
 
 ## Luồng chạy

@@ -175,12 +175,16 @@ export default function LrEditor({ skill: expectedSkill, initialSkillId }: LrEdi
   );
 
   // Load skill on mount or hash change
+  // Chỉ nhận kết quả của lần tải mới nhất, tránh đề cũ ghi đè nội dung (và ảnh) của đề vừa mở.
+  const loadSeq = useRef(0);
   const loadSkill = useCallback(
     async (id: string) => {
+      const seq = ++loadSeq.current;
       setLoading(true);
       setNotFound(false);
       try {
         const fetchedSkill = await getEditorSkill(id);
+        if (seq !== loadSeq.current) return;
         if (fetchedSkill.skill !== expectedSkill) {
           navigate(
             fetchedSkill.skill === 'READING'
@@ -202,6 +206,7 @@ export default function LrEditor({ skill: expectedSkill, initialSkillId }: LrEdi
         setMode(fetchedSkill.status === 'DRAFT' ? 'edit' : 'view');
         setLoading(false);
       } catch {
+        if (seq !== loadSeq.current) return;
         setLoading(false);
         setNotFound(true);
       }
@@ -621,10 +626,10 @@ export default function LrEditor({ skill: expectedSkill, initialSkillId }: LrEdi
         onSelectPara: (pi: number) => {
           if (selectedRow) applyExplainRow(selectedRow, { para: pi });
         },
-        onAddKey: (t: string) => {
-          if (selectedRow && !selectedRow.keys.includes(t)) {
-            applyExplainRow(selectedRow, { keys: [...selectedRow.keys, t] });
-          }
+        onAddKey: (t: string, pi: number) => {
+          if (!selectedRow) return;
+          const keys = selectedRow.keys.includes(t) ? selectedRow.keys : [...selectedRow.keys, t];
+          applyExplainRow(selectedRow, { keys, para: pi });
         },
         onSelectQuestion: (idx: number) => setEq(idx),
       }

@@ -33,6 +33,16 @@ const transcriptOf = (value: unknown) =>
     startSec: typeof p?.startSec === 'number' ? p.startSec : null,
   }));
 
+/** Các đoạn của bài đọc Reading (A, B, C...), cùng dạng với dòng transcript để kết quả dùng chung một khung đối chiếu. */
+const passageOf = (value: unknown) => {
+  const list = (value as { paragraphs?: unknown } | null)?.paragraphs;
+  return (Array.isArray(list) ? list : []).map((p: { label?: unknown; text?: unknown } | null, index) => ({
+    text: typeof p?.text === 'string' ? p.text : '',
+    startSec: null,
+    label: typeof p?.label === 'string' && p.label ? p.label : String.fromCharCode(65 + index),
+  }));
+};
+
 export async function readLrSkill(db: Pick<Db, 'exam_skills'>, examSkillId: string) {
   // Đề đã bị thay hoặc ẩn trong lúc làm vẫn nộp được; bản nháp thì không.
   const skill = await db.exam_skills.findFirst({
@@ -50,6 +60,7 @@ export async function readLrSkill(db: Pick<Db, 'exam_skills'>, examSkillId: stri
           order_no: true,
           title: true,
           transcript: true,
+          content: true,
           groups: {
             orderBy: { order_no: 'asc' },
             select: {
@@ -192,13 +203,14 @@ export async function readLrResult(db: Db, userId: string, id: string) {
   return {
     ...row,
     previous: previous ?? null,
-    // Transcript chỉ trả sau khi nộp, và chỉ cho các section đã làm.
-    transcripts:
-      skill.skill === 'LISTENING'
-        ? skill.sections
-            .filter((x) => done.has(x.order_no))
-            .map((x) => ({ section: x.order_no, title: x.title, lines: transcriptOf(x.transcript) }))
-        : [],
+    // Transcript (Listening) hoặc bài đọc (Reading) chỉ trả sau khi nộp, và chỉ cho các section đã làm.
+    transcripts: skill.sections
+      .filter((x) => done.has(x.order_no))
+      .map((x) => ({
+        section: x.order_no,
+        title: x.title,
+        lines: skill.skill === 'LISTENING' ? transcriptOf(x.transcript) : passageOf(x.content),
+      })),
     skill: skill.skill as 'LISTENING' | 'READING',
     title: skill.exam.title,
     setName: skill.exam.exam_set.name,

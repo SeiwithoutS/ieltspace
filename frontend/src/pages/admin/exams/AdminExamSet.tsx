@@ -50,8 +50,7 @@ import {
   type UiTest,
 } from "../../../lib/exams/exam-admin";
 import SkillHistoryDrawer from "../../../components/exams/SkillHistoryDrawer";
-import WsImportDialog from "../../../components/exams/WsImportDialog";
-import type { WsSkill } from "../../../lib/exams/ws-import";
+import WsImportDialog, { type ImportSkill } from "../../../components/exams/WsImportDialog";
 import type { WsImportResult } from "../../../lib/exams/ws-import-apply";
 import { TOAST_MS } from "../../../lib/shared/toast";
 
@@ -118,7 +117,7 @@ type State = {
   toast: string;
   flash: string;
   undoAction: UndoAction | null;
-  wsImport: WsSkill | null;
+  wsImport: ImportSkill | null;
   toastLink: string | null;
   delSkillTarget: DelSkillTarget | null;
   historySkillId: string | null;
@@ -376,13 +375,14 @@ class AdminExamSet extends React.Component<Record<string, unknown>, State> {
         kinds: kinds,
         tone: `skill-${k[0]}` as `skill-${SkillKey}`,
         canImp: true,
-        // Listening/Reading còn khóa trong khi nâng cấp định dạng xlsx (O-L3). Writing/Speaking nhập được.
-        impDisabled: i < 2,
+        impDisabled: false,
         impHref: "#",
         imp: function (e: Ev) {
           stop(e);
           keep(e);
-          if (i === 2) self.setState({ wsImport: "WRITING" });
+          if (i === 0) self.setState({ wsImport: "LISTENING" });
+          else if (i === 1) self.setState({ wsImport: "READING" });
+          else if (i === 2) self.setState({ wsImport: "WRITING" });
           else if (i === 3) self.setState({ wsImport: "SPEAKING" });
         },
         pick: function (e: Ev) {
@@ -643,7 +643,7 @@ class AdminExamSet extends React.Component<Record<string, unknown>, State> {
               self.setState({ menu: open ? null : key, menuPos: pos });
             },
             tdSt:
-              "padding: 10px 12px; border-top: 1px solid #E6E4E0; vertical-align: middle; transition: background-color .2s; " +
+              "padding: 10px 12px; border-top: 1px solid #E6E4E0; vertical-align: middle; text-align: center; transition: background-color .2s; " +
               (c || i === 3 ? "border-left: 1px solid #E6E4E0; " : "") +
               (col === i ? "background: " + k[2] + "55" : ""),
             st:

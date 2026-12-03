@@ -82,7 +82,6 @@ export default function HighlightPanel({
                 <textarea
                   id={"note-" + h.id}
                   aria-label="Ghi chú cho đoạn đã tô"
-                  placeholder="Thêm ghi chú…"
                   rows={2}
                   value={h.note}
                   onChange={(e) =>

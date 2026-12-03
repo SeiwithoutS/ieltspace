@@ -13,6 +13,19 @@ import {
   type EditorSkill,
 } from "./exam-editor";
 import { slotKeyOf, toSpeakingContent, toWritingContent, type WsParsed } from "./ws-import";
+import {
+  listeningSlotKey,
+  readingSlotKey,
+  toListeningContent,
+  toReadingContent,
+  toReadingPatch,
+  toRestorePatch,
+  type ListeningImport,
+  type ReadingImport,
+} from "./reading-import";
+import type { LrContent } from "./lr-editor/types";
+
+export type ImportData = WsParsed | ReadingImport | ListeningImport;
 
 export type WsImportResult = {
   set: ExamSetAdmin;
@@ -27,13 +40,20 @@ export type WsImportResult = {
   undo: () => Promise<ExamSetAdmin>;
 };
 
-export function wsSkillName(data: WsParsed): string {
+export function wsSkillName(data: ImportData): string {
   if (data.skill === "SPEAKING") return "Speaking";
-  return data.form === "ACADEMIC" ? "Writing Academic" : "Writing General Training";
+  if (data.skill === "LISTENING") return "Listening";
+  const name = data.skill === "READING" ? "Reading" : "Writing";
+  return data.form === "ACADEMIC" ? `${name} Academic` : `${name} General Training`;
+}
+
+export function importSlotKey(data: ImportData) {
+  if (data.skill === "LISTENING") return listeningSlotKey();
+  return data.skill === "READING" ? readingSlotKey(data) : slotKeyOf(data);
 }
 
 /** Chọn bản nháp sẽ nhận nội dung nhập, theo trạng thái ô kỹ năng của Test. */
-export async function applyWsImport(set: ExamSetAdmin, data: WsParsed): Promise<WsImportResult> {
+export async function applyWsImport(set: ExamSetAdmin, data: ImportData): Promise<WsImportResult> {
   let current = set;
   let test = current.tests.find(item => item.orderNo === data.testNo);
   let createdTestId: string | null = null;
@@ -45,7 +65,7 @@ export async function applyWsImport(set: ExamSetAdmin, data: WsParsed): Promise<
   }
 
   const testId = test.id;
-  const slotKey = slotKeyOf(data);
+  const slotKey = importSlotKey(data);
   const slot = test.slots[slotKey];
   let mode: WsImportResult["mode"];
   let base: EditorSkill;
@@ -61,7 +81,7 @@ export async function applyWsImport(set: ExamSetAdmin, data: WsParsed): Promise<
       skillId = base.id;
     } else {
       mode = "new";
-      const form = data.skill === "WRITING" ? (data.form === "ACADEMIC" ? "ACADEMIC" : "GENERAL") : null;
+      const form = data.skill === "SPEAKING" || data.skill === "LISTENING" ? null : data.form === "ACADEMIC" ? "ACADEMIC" : "GENERAL";
       current = await createSkill(testId, data.skill, form);
       const created = current.tests.find(item => item.id === testId)?.slots[slotKey]?.draftId;
       if (!created) throw new Error("Không tạo được bản nháp cho kỹ năng này.");
@@ -73,9 +93,15 @@ export async function applyWsImport(set: ExamSetAdmin, data: WsParsed): Promise<
     throw error;
   }
 
-  const content = data.skill === "WRITING"
-    ? { writing: toWritingContent(data, base.writing) }
-    : { speaking: toSpeakingContent(data, base.speaking) };
+  const previousReading: LrContent | null = base.reading;
+  const previousListening: LrContent | null = base.listening;
+  const content = data.skill === "READING"
+    ? { reading: toReadingPatch(previousReading, toReadingContent(data)) }
+    : data.skill === "LISTENING"
+      ? { listening: toReadingPatch(previousListening, toListeningContent(data, previousListening)) }
+      : data.skill === "WRITING"
+        ? { writing: toWritingContent(data, base.writing) }
+        : { speaking: toSpeakingContent(data, base.speaking) };
   let saved: EditorSkill;
   try {
     saved = await saveSkillContent(skillId, { baseUpdatedAt: base.updatedAt, ...content });
@@ -92,6 +118,8 @@ export async function applyWsImport(set: ExamSetAdmin, data: WsParsed): Promise<
     if (mode === "overwrite") {
       await saveSkillContent(skillId, {
         baseUpdatedAt: saved.updatedAt,
+        ...(data.skill === "READING" && saved.reading ? { reading: toRestorePatch(saved.reading, previousReading ?? { sections: [] }) } : {}),
+        ...(data.skill === "LISTENING" && saved.listening ? { listening: toRestorePatch(saved.listening, previousListening ?? { sections: [] }) } : {}),
         ...(data.skill === "WRITING" && previousWriting ? { writing: previousWriting } : {}),
         ...(data.skill === "SPEAKING" && previousSpeaking ? { speaking: previousSpeaking } : {}),
       });

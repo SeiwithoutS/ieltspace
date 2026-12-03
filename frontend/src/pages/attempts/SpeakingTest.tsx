@@ -857,7 +857,7 @@ function SpeakingRun({
               />
             )}
             {step?.instr && flow.phase !== "done" && (
-              <div className="[font-size:13px] [color:var(--attempt-text-706473)]">
+              <div className="[font-size:13px] font-bold [color:var(--attempt-text-352637)]">
                 {step.instr}
               </div>
             )}

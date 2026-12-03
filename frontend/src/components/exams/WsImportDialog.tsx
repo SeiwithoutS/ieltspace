@@ -6,6 +6,14 @@ import { Button, Dialog, DialogBody, DialogFoot, DialogHead } from "../shared/ui
 import { navigate } from "../../lib/auth/auth";
 import { errorInfo, type ExamSetAdmin } from "../../lib/exams/exam-admin";
 import {
+  LISTENING_SHEETS,
+  parseListeningSheets,
+  parseReadingSheets,
+  READING_SHEETS,
+  type ListeningImport,
+  type ReadingImport,
+} from "../../lib/exams/reading-import";
+import {
   parseWsSheets,
   testTargetIssue,
   WS_SHEETS,
@@ -13,12 +21,20 @@ import {
   type WsParsed,
   type WsSkill,
 } from "../../lib/exams/ws-import";
-import { applyWsImport, wsSkillName, type WsImportResult } from "../../lib/exams/ws-import-apply";
+import { applyWsImport, importSlotKey, wsSkillName, type ImportData, type WsImportResult } from "../../lib/exams/ws-import-apply";
 import { readWorkbookSheets } from "../../lib/shared/xlsx-workbook";
 
-const templateFile: Record<WsSkill, string> = { WRITING: "mau-de-writing.xlsx", SPEAKING: "mau-de-speaking.xlsx" };
-const editorPage: Record<WsSkill, string> = { WRITING: "AdminWritingEditor", SPEAKING: "AdminSpeakingEditor" };
-const skillLabel: Record<WsSkill, string> = { WRITING: "Writing", SPEAKING: "Speaking" };
+export type ImportSkill = WsSkill | "READING" | "LISTENING";
+
+const templateFile: Record<ImportSkill, string> = { LISTENING: "mau-de-listening.xlsx", READING: "mau-de-reading.xlsx", WRITING: "mau-de-writing.xlsx", SPEAKING: "mau-de-speaking.xlsx" };
+const editorPage: Record<ImportSkill, string> = { LISTENING: "AdminListeningEditor", READING: "AdminReadingEditor", WRITING: "AdminWritingEditor", SPEAKING: "AdminSpeakingEditor" };
+const skillLabel: Record<ImportSkill, string> = { LISTENING: "Listening", READING: "Reading", WRITING: "Writing", SPEAKING: "Speaking" };
+const introText: Record<ImportSkill, string> = {
+  LISTENING: "Mỗi tệp là một đề Listening của một Test (theo test_no): transcript 4 section, các nhóm câu hỏi, đáp án và giải thích. Nội dung và ảnh cũ của bản nháp bị thay hết, ghi âm đã tải lên được giữ nguyên; ghi âm mới, bản đồ và sơ đồ tải lên trong editor sau khi nhập.",
+  READING: "Mỗi tệp là một đề Reading của một Test (theo test_no): 3 bài đọc, các nhóm câu hỏi, đáp án và giải thích. Nội dung và ảnh cũ của bản nháp bị thay hết; ảnh bài đọc và sơ đồ tải lên trong editor sau khi nhập.",
+  WRITING: "Mỗi tệp là một đề của một Test. Cột test_no cho biết nhập vào Test nào. Ảnh Task 1 tải lên trong editor sau khi nhập.",
+  SPEAKING: "Mỗi tệp là một đề của một Test. Cột test_no cho biết nhập vào Test nào.",
+};
 
 const MODE_TEXT: Record<WsImportResult["mode"], string> = {
   new: "Tạo bản nháp mới",
@@ -28,17 +44,17 @@ const MODE_TEXT: Record<WsImportResult["mode"], string> = {
 
 type Props = {
   open: boolean;
-  skill: WsSkill;
+  skill: ImportSkill;
   set: ExamSetAdmin;
   onClose: () => void;
   /** Gọi sau khi nhập xong để trang cập nhật bộ đề và hiện thông báo Hoàn tác. */
   onImported: (result: WsImportResult) => void;
 };
 
-function targetNote(data: WsParsed, set: ExamSetAdmin): string {
+function targetNote(data: ImportData, set: ExamSetAdmin): string {
   const test = set.tests.find(item => item.orderNo === data.testNo);
   if (!test) return `Test ${data.testNo} chưa có, sẽ được tạo mới.`;
-  const slot = test.slots[data.skill === "SPEAKING" ? "SPEAKING" : data.form === "ACADEMIC" ? "WRITING_ACADEMIC" : "WRITING_GENERAL"];
+  const slot = test.slots[importSlotKey(data)];
   if (slot?.draftId) return `${test.title}: đã có bản nháp ${wsSkillName(data)}, nội dung sẽ bị thay bằng nội dung trong tệp.`;
   if (slot?.liveId) return `${test.title}: ${wsSkillName(data)} đã đăng, sẽ tạo một bản sửa mới từ bản đang đăng.`;
   return `${test.title}: chưa có ${wsSkillName(data)}, sẽ tạo bản nháp mới.`;
@@ -49,7 +65,7 @@ export default function WsImportDialog({ open, skill, set, onClose, onImported }
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState<"check" | "save" | null>(null);
   const [issues, setIssues] = useState<WsIssue[]>([]);
-  const [parsed, setParsed] = useState<WsParsed | null>(null);
+  const [parsed, setParsed] = useState<ImportData | null>(null);
   const [error, setError] = useState("");
   const [result, setResult] = useState<WsImportResult | null>(null);
 
@@ -75,12 +91,17 @@ export default function WsImportDialog({ open, skill, set, onClose, onImported }
     setResult(null);
     setBusy("check");
     try {
-      const sheets = await readWorkbookSheets(next, WS_SHEETS[skill]);
-      const outcome = parseWsSheets(skill, sheets);
+      const names = skill === "READING" ? READING_SHEETS : skill === "LISTENING" ? LISTENING_SHEETS : WS_SHEETS[skill];
+      const sheets = await readWorkbookSheets(next, names);
+      const outcome: { issues: WsIssue[]; data: ReadingImport | ListeningImport | WsParsed | null } = skill === "READING"
+        ? parseReadingSheets(sheets)
+        : skill === "LISTENING"
+          ? parseListeningSheets(sheets)
+          : parseWsSheets(skill, sheets);
       const found = [...outcome.issues];
       if (outcome.data) {
         const problem = testTargetIssue(outcome.data.testNo, set.tests.length);
-        if (problem) found.push({ sheet: "De_thi", row: 2, column: "A", field: "test_no", message: problem });
+        if (problem) found.push({ sheet: "Huong_dan", row: 1, column: "B", field: "test_no", message: problem });
       }
       setIssues(found);
       setParsed(found.length ? null : outcome.data);
@@ -113,7 +134,7 @@ export default function WsImportDialog({ open, skill, set, onClose, onImported }
       <DialogBody>
         <DialogHead
           title={`Nhập ${skillLabel[skill]} từ Excel`}
-          description="Mỗi tệp là một đề của một Test. Cột test_no cho biết nhập vào Test nào. Ảnh Task 1 tải lên trong editor sau khi nhập."
+          description={introText[skill]}
           onClose={close}
         />
         <div className="flex flex-wrap items-center gap-3">
@@ -168,7 +189,7 @@ export default function WsImportDialog({ open, skill, set, onClose, onImported }
         {result && (
           <div role="status" className="grid gap-1">
             <p><strong>Đã nhập {result.skillName} vào {result.testName}.</strong></p>
-            <p>{MODE_TEXT[result.mode]}{result.createdTest ? ". Test này vừa được tạo mới" : ""}. Mở editor để xem lại và tải ảnh Task 1 (nếu có). Bấm Hoàn tác trong thông báo nếu cần.</p>
+            <p>{MODE_TEXT[result.mode]}{result.createdTest ? ". Test này vừa được tạo mới" : ""}. Mở editor để xem lại và tải ảnh (nếu có). Bấm Hoàn tác trong thông báo nếu cần.</p>
           </div>
         )}
 

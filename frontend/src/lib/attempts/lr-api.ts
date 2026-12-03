@@ -59,7 +59,8 @@ export interface LrResultDto {
   transcripts: {
     section: number;
     title: string;
-    lines: { text: string; startSec: number | null }[];
+    /** Listening: dòng transcript. Reading: các đoạn của bài đọc, `label` là chữ cái đoạn. */
+    lines: { text: string; startSec: number | null; label?: string }[];
   }[];
 }
 

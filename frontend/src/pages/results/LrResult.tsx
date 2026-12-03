@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import LearnerHeader from "../../components/navigation/LearnerHeader";
 import PageLink from "../../components/navigation/PageLink";
 import { getLrResult, type LrResultDto } from "../../lib/attempts/lr-api";
@@ -64,19 +64,49 @@ function markKeys(text: string, keys: string[]) {
   );
 }
 
+/** Một đoạn được chọn từ cột đáp án: cuộn khung bài đọc/transcript tới đoạn đó và tô nền. */
+type Focus = { n: number; para: number; tick: number };
+
 function Transcript({
   section,
   transcript,
   questions,
+  reading,
+  focus,
 }: {
   section: number;
   transcript?: LrResultDto["transcripts"][number];
   questions: Question[];
+  reading: boolean;
+  focus: Focus | null;
 }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!focus) return;
+    const holder = box.current;
+    const line = holder?.querySelector<HTMLElement>(`[data-para="${focus.para}"]`);
+    if (!holder || !line) return;
+    // Cuộn trong khung của đoạn, không kéo cả trang.
+    const top =
+      line.getBoundingClientRect().top -
+      holder.getBoundingClientRect().top +
+      holder.scrollTop -
+      holder.clientHeight / 3;
+    holder.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+  }, [focus]);
   return (
-    <section aria-label={`Transcript Section ${section}`} className={pane}>
-      <h2 className={"m-0 " + paneTitle}>Transcript · Section {section}</h2>
-      <div className="min-h-0 flex-1 overflow-y-auto" tabIndex={0}>
+    <section
+      aria-label={
+        reading ? `Bài đọc Passage ${section}` : `Transcript Section ${section}`
+      }
+      className={pane}
+    >
+      <h2 className={"m-0 " + paneTitle}>
+        {reading
+          ? `Bài đọc · Passage ${section}${transcript?.title ? ` · ${transcript.title}` : ""}`
+          : `Transcript · Section ${section}`}
+      </h2>
+      <div ref={box} className="min-h-0 flex-1 overflow-y-auto" tabIndex={0}>
         {!transcript?.lines.length && (
           <div
             className={`${rowLine} [padding:14px_24px] [font-size:14px] ${muted}`}
@@ -93,12 +123,21 @@ function Transcript({
           return (
             <div
               key={index}
-              className={`${rowLine} flex items-start [gap:14px] [padding:14px_24px]`}
+              data-para={index}
+              className={`${rowLine} flex items-start [gap:14px] [padding:14px_24px] ${
+                focus?.para === index ? "[background:var(--attempt-bg-f3f0ea)]" : ""
+              }`}
             >
               <span
-                className={`[flex:0_0_46px] tabular-nums [font-size:13px] [padding-top:2px] ${muted}`}
+                className={`[flex:0_0_46px] tabular-nums [font-size:13px] [padding-top:2px] ${
+                  reading ? "font-bold [font-size:15px]" : ""
+                } ${muted}`}
               >
-                {line.startSec === null ? "" : clock(Math.floor(line.startSec))}
+                {reading
+                  ? (line.label ?? String.fromCharCode(65 + index))
+                  : line.startSec === null
+                    ? ""
+                    : clock(Math.floor(line.startSec))}
               </span>
               <div className="min-w-0 flex-1 break-words [line-height:1.7]">
                 {hits.map((h) => (
@@ -122,12 +161,46 @@ function Transcript({
   );
 }
 
+/** Lời giải: in đậm tiêu đề, rút gọn 2 dòng nếu dài và mở rộng khi nhấp. */
+function Explanation({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const long = text.length > 140;
+  return (
+    <div className="[font-size:13px]">
+      <b>Lời giải:</b>{" "}
+      <span
+        className={!open && long ? "line-clamp-2" : ""}
+        style={!open && long ? { display: "-webkit-box" } : undefined}
+      >
+        {text || "Đang cập nhật"}
+      </span>
+      {long && (
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={(e) => {
+            e.stopPropagation();
+            setOpen(!open);
+          }}
+          className="mt-0.5 cursor-pointer border-0 bg-transparent p-0 [font-size:13px] font-semibold [color:var(--attempt-text-2963cc)]"
+        >
+          {open ? "Thu gọn" : "Xem thêm"}
+        </button>
+      )}
+    </div>
+  );
+}
+
 function Answers({
   questions,
   reading,
+  onFocus,
+  focused,
 }: {
   questions: Question[];
   reading: boolean;
+  onFocus: (question: Question) => void;
+  focused: number | null;
 }) {
   return (
     <section aria-label="Đáp án từng câu" className={pane}>
@@ -136,14 +209,34 @@ function Answers({
         {questions.map((q) => {
           const wrong = q.correct.some((ok) => !ok);
           const right = q.correct.filter(Boolean).length;
-          // Reading chỉ ra đoạn trong bài đọc; Listening đã đánh dấu ngay trong transcript.
+          // Reading ghi rõ chữ cái đoạn; Listening đã đánh dấu ngay trong transcript.
           const where = reading
-            ? q.evidence.map((e) => e.label ?? String(e.para + 1)).join(", ")
+            ? q.evidence
+                .map((e) => e.label ?? String.fromCharCode(65 + e.para))
+                .join(", ")
             : "";
+          const hasPara = q.evidence.length > 0;
+          const keys = [...new Set(q.evidence.flatMap((e) => e.keys).filter(Boolean))];
           return (
             <div
               key={q.from}
-              className={`${rowLine} flex [gap:14px] [padding:16px_24px]`}
+              role={hasPara ? "button" : undefined}
+              tabIndex={hasPara ? 0 : undefined}
+              aria-label={
+                hasPara
+                  ? `Câu ${q.from}: xem đoạn chứa đáp án`
+                  : undefined
+              }
+              onClick={() => hasPara && onFocus(q)}
+              onKeyDown={(e) => {
+                if (hasPara && (e.key === "Enter" || e.key === " ")) {
+                  e.preventDefault();
+                  onFocus(q);
+                }
+              }}
+              className={`${rowLine} flex [gap:14px] [padding:16px_24px] ${
+                hasPara ? "cursor-pointer" : ""
+              } ${focused === q.from ? "[background:var(--attempt-bg-f3f0ea)]" : ""}`}
             >
               <span className="font-bold [min-width:28px]">
                 {q.from === q.to ? q.from : `${q.from}–${q.to}`}
@@ -160,10 +253,25 @@ function Answers({
                       "Đang cập nhật"}
                   </div>
                 )}
-                <div className={"[font-size:13px] " + muted}>
-                  Lời giải: {q.notes.join(" ") || "Đang cập nhật"}
-                  {where && ` · Đoạn chứa đáp án: ${where}`}
-                </div>
+                {where && (
+                  <div className="[font-size:13px]">
+                    <b>Đoạn chứa đáp án:</b> {where}
+                  </div>
+                )}
+                {keys.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5 [font-size:13px]">
+                    <b>Từ khóa:</b>
+                    {keys.map((key) => (
+                      <mark
+                        key={key}
+                        className="inline-block max-w-full [background:#FCE8A6] [color:#352637] [padding:3px_12px] [border-radius:14px] [line-height:1.45] font-semibold break-words"
+                      >
+                        {key}
+                      </mark>
+                    ))}
+                  </div>
+                )}
+                <Explanation text={q.notes.join(" ")} />
               </div>
               <span
                 className={
@@ -372,6 +480,7 @@ function Review({ result }: { result: LrResultDto }) {
     : result.sections[0];
   const unit = reading ? "Passage" : "Section";
   const questions = result.questions.filter((q) => q.section === section);
+  const [focus, setFocus] = useState<Focus | null>(null);
 
   return (
     <div className="flex flex-col gap-4">
@@ -411,19 +520,23 @@ function Review({ result }: { result: LrResultDto }) {
       {/* key: đổi section thì cả hai khung cuộn về đầu. */}
       <div
         key={section}
-        className={
-          "grid grid-cols-1 items-start gap-6 " +
-          (reading ? "" : "lg:grid-cols-2")
-        }
+        className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2"
       >
-        {!reading && (
-          <Transcript
-            section={section}
-            transcript={result.transcripts.find((t) => t.section === section)}
-            questions={questions}
-          />
-        )}
-        <Answers questions={questions} reading={reading} />
+        <Transcript
+          section={section}
+          transcript={result.transcripts.find((t) => t.section === section)}
+          questions={questions}
+          reading={reading}
+          focus={focus}
+        />
+        <Answers
+          questions={questions}
+          reading={reading}
+          focused={focus?.n ?? null}
+          onFocus={(q) =>
+            setFocus({ n: q.from, para: q.evidence[0].para, tick: Date.now() })
+          }
+        />
       </div>
     </div>
   );

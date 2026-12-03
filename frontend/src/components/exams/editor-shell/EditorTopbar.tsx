@@ -158,13 +158,25 @@ export default function EditorTopbar({
         )}
 
         {mode === 'edit' && (
-          <button
-            type="button"
-            onClick={onCancel}
-            className={`${pill} border-[#C0412A] bg-white text-[#C0412A] hover:bg-[#FDF3F0]`}
-          >
-            Hủy
-          </button>
+          dirty ? (
+            <button
+              type="button"
+              onClick={onCancel}
+              title="Bỏ các thay đổi chưa lưu và thoát chế độ chỉnh sửa"
+              className={`${pill} border-[#C0412A] bg-white text-[#C0412A] hover:bg-[#FDF3F0]`}
+            >
+              Hủy
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onCancel}
+              title="Thoát chế độ chỉnh sửa (không có thay đổi chưa lưu)"
+              className={ghost}
+            >
+              Xong
+            </button>
+          )
         )}
 
         {mode === 'edit' && (

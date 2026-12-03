@@ -7,24 +7,24 @@ import { essayTypeOptions, TOPIC_MAX_LENGTH } from "./exam-labels.ts";
 export type WsSkill = "WRITING" | "SPEAKING";
 
 export const WS_SHEETS = {
-  WRITING: ["De_thi", "Tasks"],
-  SPEAKING: ["De_thi", "Part1", "Part2", "Part3"],
+  WRITING: ["Huong_dan", "Tasks"],
+  SPEAKING: ["Huong_dan", "Part1", "Part2", "Part3"],
 } as const;
 
 const HEADERS: Record<string, string[]> = {
-  "WRITING:De_thi": ["test_no", "exam_form"],
   "WRITING:Tasks": ["task_no", "prompt", "essay_type", "topic"],
-  "SPEAKING:De_thi": ["test_no", "part13_minutes", "part1_topic", "part2_topic", "part3_topic"],
-  "SPEAKING:Part1": ["question_no", "question"],
-  "SPEAKING:Part2": ["prep_minutes", "speak_minutes", "cue_card"],
-  "SPEAKING:Part3": ["question_no", "question"],
+  "SPEAKING:Part1": ["question_no", "question", "topic"],
+  "SPEAKING:Part2": ["cue_card", "topic"],
+  "SPEAKING:Part3": ["question_no", "question", "topic"],
 };
 
 export const WRITING_PROMPT_MAX = 5000;
 export const SPEAKING_QUESTION_MAX = 300;
 export const SPEAKING_QUESTION_COUNT_MAX = 30;
 export const SPEAKING_CUE_MAX = 3000;
-export const MINUTES_MAX = 120;
+export const DEFAULT_P13_MINUTES = 12;
+export const DEFAULT_PREP_MINUTES = 1;
+export const DEFAULT_SPEAK_MINUTES = 2;
 export const PART1_INSTRUCTION = "Two or three complex sentences for each answer.";
 export const PART3_INSTRUCTION = "Four or five complex sentences for each answer.";
 
@@ -43,26 +43,23 @@ export type WritingImport = {
 export type SpeakingImport = {
   skill: "SPEAKING";
   testNo: number;
-  p13Minutes: number;
   part1: string[];
-  prepMinutes: number;
-  speakMinutes: number;
   cueCard: string;
   part3: string[];
-  /** Chủ đề của Part 1, 2, 3; null nếu để trống. */
+  /** Chủ đề của Part 1, 2, 3 (đọc ở từng sheet Part); null nếu để trống. */
   topics: [string | null, string | null, string | null];
 };
 
 export type WsParsed = WritingImport | SpeakingImport;
 export type WsParseResult = { issues: WsIssue[]; data: WsParsed | null };
 
-type DataRow = { row: number; cells: string[] };
+export type DataRow = { row: number; cells: string[] };
 
-function columnLetter(index: number): string {
+export function columnLetter(index: number): string {
   return String.fromCharCode(65 + index);
 }
 
-function isBlank(cells: string[]): boolean {
+export function isBlank(cells: string[]): boolean {
   return cells.every(cell => cell.trim() === "");
 }
 
@@ -85,11 +82,11 @@ function readRows(skill: WsSkill, sheet: string, rows: string[][] | undefined, i
   return out;
 }
 
-function cell(row: DataRow, index: number): string {
+export function cell(row: DataRow, index: number): string {
   return (row.cells[index] ?? "").trim();
 }
 
-function integerIn(value: string, min: number, max: number): number | null {
+export function integerIn(value: string, min: number, max: number): number | null {
   if (!/^\d{1,6}$/.test(value)) return null;
   const n = Number(value);
   return n >= min && n <= max ? n : null;
@@ -106,18 +103,40 @@ function oneRow(rows: DataRow[], sheet: string, issues: WsIssue[]): DataRow | nu
   return rows[0];
 }
 
-function readTestNo(row: DataRow, sheet: string, issues: WsIssue[]): number | null {
-  const n = integerIn(cell(row, 0), 1, 99);
+/**
+ * Thiết lập chung của đề nằm ở đầu sheet Huong_dan (sheet đầu tiên): cột A là tên trường, cột B là giá trị.
+ * Dòng 1 là test_no. Writing có thêm dòng 2 là exam_form.
+ */
+export function readSettings(fields: string[], rows: string[][] | undefined, issues: WsIssue[]): string[] | null {
+  const values: string[] = [];
+  let ok = true;
+  fields.forEach((field, index) => {
+    const row = rows?.[index] ?? [];
+    if ((row[0] ?? "").trim().toLowerCase() !== field) {
+      issues.push({
+        sheet: "Huong_dan", row: index + 1, column: "A", field,
+        message: `Ô A${index + 1} phải là "${field}". Giữ nguyên phần đầu sheet Huong_dan như tệp mẫu.`,
+      });
+      ok = false;
+    }
+    values.push((row[1] ?? "").trim());
+  });
+  return ok ? values : null;
+}
+
+export function readTestNo(value: string, issues: WsIssue[]): number | null {
+  const n = integerIn(value, 1, 99);
   if (n === null) {
-    issues.push({ sheet, row: row.row, column: "A", field: "test_no", message: "Số Test phải là số nguyên từ 1 đến 99 (Test 1, 2, 3...)." });
+    issues.push({ sheet: "Huong_dan", row: 1, column: "B", field: "test_no", message: "Số Test phải là số nguyên từ 1 đến 99 (Test 1, 2, 3...). Điền ở ô B1 của sheet Huong_dan." });
   }
   return n;
 }
 
-function readQuestions(skill: WsSkill, sheet: string, rows: string[][] | undefined, issues: WsIssue[]): string[] | null {
+function readQuestions(skill: WsSkill, sheet: string, rows: string[][] | undefined, issues: WsIssue[]): { questions: string[]; topic: string | null } | null {
   const data = readRows(skill, sheet, rows, issues);
   if (!data) return null;
   const questions: string[] = [];
+  let topic: string | null = null;
   let ok = true;
   for (const row of data) {
     const text = cell(row, 1);
@@ -130,6 +149,18 @@ function readQuestions(skill: WsSkill, sheet: string, rows: string[][] | undefin
     } else {
       questions.push(text);
     }
+    // Chủ đề của cả Part: ghi một lần ở dòng nào cũng được; các dòng có ghi thì phải giống nhau.
+    const value = cell(row, 2);
+    if (!value) continue;
+    if (value.length > TOPIC_MAX_LENGTH) {
+      issues.push({ sheet, row: row.row, column: "C", field: "topic", message: `Chủ đề tối đa ${TOPIC_MAX_LENGTH} ký tự.` });
+      ok = false;
+    } else if (topic === null) {
+      topic = value;
+    } else if (topic !== value) {
+      issues.push({ sheet, row: row.row, column: "C", field: "topic", message: `${sheet} chỉ có một chủ đề. Dòng này ghi "${value}" khác "${topic}". Giữ một giá trị hoặc để trống.` });
+      ok = false;
+    }
   }
   if (!data.length) {
     issues.push({ sheet, row: 2, column: "B", field: "question", message: `${sheet} cần ít nhất 1 câu hỏi.` });
@@ -138,32 +169,28 @@ function readQuestions(skill: WsSkill, sheet: string, rows: string[][] | undefin
     issues.push({ sheet, row: data[SPEAKING_QUESTION_COUNT_MAX].row, column: "B", field: "question", message: `${sheet} tối đa ${SPEAKING_QUESTION_COUNT_MAX} câu hỏi.` });
     ok = false;
   }
-  return ok ? questions : null;
+  return ok ? { questions, topic } : null;
 }
 
 function parseWriting(sheets: Record<string, string[][] | undefined>): WsParseResult {
   const issues: WsIssue[] = [];
-  const info = readRows("WRITING", "De_thi", sheets.De_thi, issues);
   const tasks = readRows("WRITING", "Tasks", sheets.Tasks, issues);
 
   let testNo: number | null = null;
   let form: "ACADEMIC" | "GENERAL" | null = null;
-  if (info) {
-    const row = oneRow(info, "De_thi", issues);
-    if (row) {
-      testNo = readTestNo(row, "De_thi", issues);
-      const value = cell(row, 1).toLowerCase();
-      if (value === "academic") form = "ACADEMIC";
-      else if (value === "general training") form = "GENERAL";
-      else {
-        issues.push({
-          sheet: "De_thi", row: row.row, column: "B", field: "exam_form",
-          message: `"${cell(row, 1)}" không hợp lệ. Dùng Academic hoặc General Training.`,
-        });
-      }
+  const settings = readSettings(["test_no", "exam_form"], sheets.Huong_dan, issues);
+  if (settings) {
+    testNo = readTestNo(settings[0], issues);
+    const value = settings[1].toLowerCase();
+    if (value === "academic") form = "ACADEMIC";
+    else if (value === "general training") form = "GENERAL";
+    else {
+      issues.push({
+        sheet: "Huong_dan", row: 2, column: "B", field: "exam_form",
+        message: `"${settings[1]}" không hợp lệ. Dùng Academic hoặc General Training (ô B2 của sheet Huong_dan).`,
+      });
     }
   }
-
   const prompts: Array<string | null> = [null, null];
   const essayTypes: Array<string | null> = [null, null];
   const topics: Array<string | null> = [null, null];
@@ -223,55 +250,34 @@ function parseWriting(sheets: Record<string, string[][] | undefined>): WsParseRe
 
 function parseSpeaking(sheets: Record<string, string[][] | undefined>): WsParseResult {
   const issues: WsIssue[] = [];
-  const info = readRows("SPEAKING", "De_thi", sheets.De_thi, issues);
   const part2 = readRows("SPEAKING", "Part2", sheets.Part2, issues);
   const part1 = readQuestions("SPEAKING", "Part1", sheets.Part1, issues);
   const part3 = readQuestions("SPEAKING", "Part3", sheets.Part3, issues);
 
   let testNo: number | null = null;
-  let p13: number | null = null;
-  const topics: Array<string | null> = [null, null, null];
-  if (info) {
-    const row = oneRow(info, "De_thi", issues);
-    if (row) {
-      testNo = readTestNo(row, "De_thi", issues);
-      p13 = integerIn(cell(row, 1), 1, MINUTES_MAX);
-      if (p13 === null) {
-        issues.push({ sheet: "De_thi", row: row.row, column: "B", field: "part13_minutes", message: `Thời gian Part 1 và 3 phải là số nguyên từ 1 đến ${MINUTES_MAX} phút.` });
-      }
-      (["part1_topic", "part2_topic", "part3_topic"] as const).forEach((field, index) => {
-        const topic = cell(row, 2 + index);
-        if (topic.length > TOPIC_MAX_LENGTH) {
-          issues.push({ sheet: "De_thi", row: row.row, column: columnLetter(2 + index), field, message: `Chủ đề tối đa ${TOPIC_MAX_LENGTH} ký tự.` });
-        } else if (topic) {
-          topics[index] = topic;
-        }
-      });
-    }
-  }
-
-  let prep: number | null = null;
-  let speak: number | null = null;
+  const settings = readSettings(["test_no"], sheets.Huong_dan, issues);
+  if (settings) testNo = readTestNo(settings[0], issues);
   let cue = "";
+  let cueTopic: string | null = null;
   if (part2) {
     const row = oneRow(part2, "Part2", issues);
     if (row) {
-      prep = integerIn(cell(row, 0), 1, MINUTES_MAX);
-      speak = integerIn(cell(row, 1), 1, MINUTES_MAX);
-      cue = cell(row, 2);
-      if (prep === null) issues.push({ sheet: "Part2", row: row.row, column: "A", field: "prep_minutes", message: `Thời gian chuẩn bị phải là số nguyên từ 1 đến ${MINUTES_MAX} phút.` });
-      if (speak === null) issues.push({ sheet: "Part2", row: row.row, column: "B", field: "speak_minutes", message: `Thời gian nói phải là số nguyên từ 1 đến ${MINUTES_MAX} phút.` });
-      if (!cue) issues.push({ sheet: "Part2", row: row.row, column: "C", field: "cue_card", message: "Cue card đang trống. Nhập nội dung thẻ đề Part 2." });
-      else if (cue.length > SPEAKING_CUE_MAX) issues.push({ sheet: "Part2", row: row.row, column: "C", field: "cue_card", message: `Cue card tối đa ${SPEAKING_CUE_MAX} ký tự.` });
+      cue = cell(row, 0);
+      if (!cue) issues.push({ sheet: "Part2", row: row.row, column: "A", field: "cue_card", message: "Cue card đang trống. Nhập nội dung thẻ đề Part 2." });
+      else if (cue.length > SPEAKING_CUE_MAX) issues.push({ sheet: "Part2", row: row.row, column: "A", field: "cue_card", message: `Cue card tối đa ${SPEAKING_CUE_MAX} ký tự.` });
+      const topic = cell(row, 1);
+      if (topic.length > TOPIC_MAX_LENGTH) issues.push({ sheet: "Part2", row: row.row, column: "B", field: "topic", message: `Chủ đề tối đa ${TOPIC_MAX_LENGTH} ký tự.` });
+      else if (topic) cueTopic = topic;
     }
   }
 
-  if (issues.length || testNo === null || p13 === null || prep === null || speak === null || !part1 || !part3) {
-    return { issues, data: null };
-  }
+  if (issues.length || testNo === null || !part1 || !part3) return { issues, data: null };
   return {
     issues,
-    data: { skill: "SPEAKING", testNo, p13Minutes: p13, part1, prepMinutes: prep, speakMinutes: speak, cueCard: cue, part3, topics: [topics[0], topics[1], topics[2]] },
+    data: {
+      skill: "SPEAKING", testNo, part1: part1.questions, cueCard: cue, part3: part3.questions,
+      topics: [part1.topic, cueTopic, part3.topic],
+    },
   };
 }
 
@@ -302,15 +308,16 @@ export function toWritingContent(data: WritingImport, existing: WritingContent |
 
 export function toSpeakingContent(data: SpeakingImport, existing: SpeakingContent | null): SpeakingContent {
   return {
-    p13Minutes: data.p13Minutes,
+    // Giờ không nằm trong tệp: giữ giá trị đang lưu của kỹ năng (mặc định của hệ thống khi chưa đặt).
+    p13Minutes: existing?.p13Minutes ?? DEFAULT_P13_MINUTES,
     part1: {
       instruction: existing?.part1.instruction || PART1_INSTRUCTION,
       questions: [...data.part1],
       topic: data.topics[0] ?? existing?.part1.topic ?? null,
     },
     part2: {
-      prepMinutes: data.prepMinutes,
-      speakMinutes: data.speakMinutes,
+      prepMinutes: existing?.part2.prepMinutes ?? DEFAULT_PREP_MINUTES,
+      speakMinutes: existing?.part2.speakMinutes ?? DEFAULT_SPEAK_MINUTES,
       cueCard: data.cueCard,
       topic: data.topics[1] ?? existing?.part2.topic ?? null,
     },

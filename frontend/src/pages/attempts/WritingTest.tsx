@@ -505,7 +505,10 @@ class WritingRun extends React.Component<RunProps, AttemptState> {
                   />
                 )}
                 {v.taskHint && (
-                  <div className="[font-size:14px]" style={{ color: v.t.muted }}>
+                  <div
+                    className="[font-size:14px] font-bold"
+                    style={{ color: v.t.ink }}
+                  >
                     {v.taskHint}
                   </div>
                 )}
@@ -537,7 +540,6 @@ class WritingRun extends React.Component<RunProps, AttemptState> {
                 </div>
                 <textarea
                   aria-label={"Notes dàn ý của " + v.taskLabel}
-                  placeholder="Ghi dàn ý, ý chính, từ vựng muốn dùng…"
                   rows={5}
                   value={v.notes}
                   onChange={v.setNotes}
@@ -601,7 +603,7 @@ class WritingRun extends React.Component<RunProps, AttemptState> {
                 </div>
                 <textarea
                   id="bai-lam"
-                  placeholder="Bắt đầu viết bài của bạn ở đây…"
+                  aria-label="Bài viết"
                   value={v.text}
                   maxLength={WRITING_MAX_CHARS}
                   onChange={v.setText}

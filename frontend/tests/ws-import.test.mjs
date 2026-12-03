@@ -8,19 +8,25 @@ import {
   toWritingContent,
 } from "../src/lib/exams/ws-import.ts";
 
+const TASK_HEAD = ["task_no", "prompt", "essay_type", "topic"];
+
 const writingSheets = () => ({
-  De_thi: [["test_no", "exam_form"], ["2", "Academic"]],
-  Tasks: [["task_no", "prompt", "essay_type", "topic"], ["1", "Describe the chart.", "Bar chart", "Media"], ["2", "Discuss both views.", "DISCUSS_BOTH_VIEWS", ""]],
+  Huong_dan: [["test_no", "2"], ["exam_form", "Academic"], ["", ""], ["MẪU NHẬP"]],
+  Tasks: [
+    TASK_HEAD,
+    ["1", "Describe the chart.", "Bar chart", "Media"],
+    ["2", "Discuss both views.", "DISCUSS_BOTH_VIEWS", ""],
+  ],
 });
 
 const speakingSheets = () => ({
-  De_thi: [["test_no", "part13_minutes", "part1_topic", "part2_topic", "part3_topic"], ["1", "12", "Travel", "", "Health"]],
-  Part1: [["question_no", "question"], ["1", "Do you like to travel?"], ["2", "Where do you live?"]],
-  Part2: [["prep_minutes", "speak_minutes", "cue_card"], ["1", "2", "## Describe a trip."]],
-  Part3: [["question_no", "question"], ["1", "Why do people travel?"]],
+  Huong_dan: [["test_no", "1"], ["", ""], ["MẪU NHẬP"]],
+  Part1: [["question_no", "question", "topic"], ["1", "Do you like to travel?", "Travel"], ["2", "Where do you live?", ""]],
+  Part2: [["cue_card", "topic"], ["## Describe a trip.", ""]],
+  Part3: [["question_no", "question", "topic"], ["1", "Why do people travel?", "Health"]],
 });
 
-test("Writing hợp lệ", () => {
+test("Writing hợp lệ: test_no và exam_form ở đầu sheet Huong_dan", () => {
   const { issues, data } = parseWsSheets("WRITING", writingSheets());
   assert.deepEqual(issues, []);
   assert.equal(data.testNo, 2);
@@ -31,137 +37,71 @@ test("Writing hợp lệ", () => {
   assert.equal(slotKeyOf(data), "WRITING_ACADEMIC");
 });
 
-test("Writing: hình thức General Training, bỏ qua chữ hoa và dòng trống", () => {
+test("Writing: General Training, bỏ qua chữ hoa và khoảng trắng", () => {
   const sheets = writingSheets();
-  sheets.De_thi[1][1] = " general TRAINING ";
+  sheets.Huong_dan[0][1] = " 3 ";
+  sheets.Huong_dan[1][1] = " general TRAINING ";
   sheets.Tasks[1][2] = "";
-  sheets.Tasks.push(["", ""]);
-  const { issues, data } = parseWsSheets("WRITING", sheets);
-  assert.deepEqual(issues, []);
-  assert.equal(slotKeyOf(data), "WRITING_GENERAL");
+  const result = parseWsSheets("WRITING", sheets);
+  assert.deepEqual(result.issues, []);
+  assert.equal(result.data.testNo, 3);
+  assert.equal(slotKeyOf(result.data), "WRITING_GENERAL");
+});
+
+test("Writing: test_no hoặc exam_form sai, trống, hoặc sheet Huong_dan bị đổi bố cục", () => {
+  const sheets = writingSheets();
+  sheets.Huong_dan[0][1] = "";
+  sheets.Huong_dan[1][1] = "Academic Training";
+  let result = parseWsSheets("WRITING", sheets);
+  assert.equal(result.data, null);
+  const test = result.issues.find(i => i.field === "test_no");
+  assert.deepEqual([test.sheet, test.row, test.column], ["Huong_dan", 1, "B"]);
+  assert.match(result.issues.find(i => i.field === "exam_form").message, /Academic hoặc General Training/);
+
+  const moved = writingSheets();
+  moved.Huong_dan = [["MẪU NHẬP"], ["test_no", "2"]];
+  result = parseWsSheets("WRITING", moved);
+  assert.equal(result.data, null);
+  assert.equal(result.issues[0].column, "A");
+  assert.equal(result.issues[0].row, 1);
 });
 
 test("Writing: báo lỗi đúng sheet, dòng, cột", () => {
   const sheets = writingSheets();
-  sheets.De_thi[1] = ["x", "Academic Training"];
-  sheets.Tasks[2] = ["2", ""];
+  sheets.Tasks[1][0] = "x";
+  sheets.Tasks[2][1] = "";
   const { issues, data } = parseWsSheets("WRITING", sheets);
   assert.equal(data, null);
-  const at = (sheet, row, column) => issues.find(i => i.sheet === sheet && i.row === row && i.column === column);
-  assert.ok(at("De_thi", 2, "A"));
-  assert.match(at("De_thi", 2, "B").message, /Academic hoặc General Training/);
-  assert.match(at("Tasks", 3, "B").message, /Task 2 chưa có đề bài/);
+  const at = (row, column) => issues.find(i => i.sheet === "Tasks" && i.row === row && i.column === column);
+  assert.match(at(2, "A").message, /1 hoặc 2/);
+  assert.match(at(3, "B").message, /Task 2 chưa có đề bài/);
 });
 
-test("Writing: thiếu Task, Task trùng, sai tiêu đề", () => {
+test("Writing: thiếu Task, Task trùng, sai tiêu đề, thiếu sheet", () => {
   let sheets = writingSheets();
-  sheets.Tasks = [["task_no", "prompt", "essay_type", "topic"], ["1", "A", "", ""], ["1", "B", "", ""]];
+  sheets.Tasks = [TASK_HEAD, ["1", "A", "", ""], ["1", "B", "", ""]];
   let result = parseWsSheets("WRITING", sheets);
   assert.equal(result.data, null);
   assert.ok(result.issues.some(i => /Task 1 bị trùng/.test(i.message)));
   assert.ok(result.issues.some(i => /Thiếu Task 2/.test(i.message)));
 
   sheets = writingSheets();
-  sheets.Tasks[0] = ["task", "prompt", "essay_type", "topic"];
+  sheets.Tasks[0] = ["task", ...TASK_HEAD.slice(1)];
   result = parseWsSheets("WRITING", sheets);
   assert.equal(result.data, null);
   assert.equal(result.issues[0].row, 1);
   assert.equal(result.issues[0].column, "A");
 
-  result = parseWsSheets("WRITING", { De_thi: writingSheets().De_thi });
+  result = parseWsSheets("WRITING", {});
   assert.equal(result.data, null);
 });
 
-test("Writing: nhiều hơn 1 dòng De_thi và đề bài quá dài", () => {
+test("Writing: đề bài quá dài", () => {
   const sheets = writingSheets();
-  sheets.De_thi.push(["3", "Academic"]);
   sheets.Tasks[1][1] = "x".repeat(5001);
   const { issues, data } = parseWsSheets("WRITING", sheets);
   assert.equal(data, null);
-  assert.ok(issues.some(i => i.sheet === "De_thi" && i.row === 3));
   assert.ok(issues.some(i => i.sheet === "Tasks" && i.row === 2 && /5000/.test(i.message)));
-});
-
-test("Speaking hợp lệ", () => {
-  const { issues, data } = parseWsSheets("SPEAKING", speakingSheets());
-  assert.deepEqual(issues, []);
-  assert.equal(data.testNo, 1);
-  assert.equal(data.p13Minutes, 12);
-  assert.equal(data.part1.length, 2);
-  assert.equal(data.prepMinutes, 1);
-  assert.deepEqual(data.topics, ["Travel", null, "Health"]);
-  assert.equal(data.speakMinutes, 2);
-  assert.equal(slotKeyOf(data), "SPEAKING");
-});
-
-test("Speaking: lỗi số phút, câu hỏi trống, cue card trống", () => {
-  const sheets = speakingSheets();
-  sheets.De_thi[1][1] = "0";
-  sheets.Part1.push(["3", ""]);
-  sheets.Part2[1] = ["1.5", "2", ""];
-  sheets.Part3 = [["question_no", "question"]];
-  const { issues, data } = parseWsSheets("SPEAKING", sheets);
-  assert.equal(data, null);
-  const find = (sheet, field) => issues.find(i => i.sheet === sheet && i.field === field);
-  assert.equal(find("De_thi", "part13_minutes").row, 2);
-  assert.equal(find("Part1", "question").row, 4);
-  assert.equal(find("Part2", "prep_minutes").column, "A");
-  assert.equal(find("Part2", "cue_card").column, "C");
-  assert.match(find("Part3", "question").message, /ít nhất 1 câu/);
-});
-
-test("Speaking: quá 30 câu hoặc câu quá dài", () => {
-  const sheets = speakingSheets();
-  sheets.Part1 = [["question_no", "question"], ...Array.from({ length: 31 }, (_, i) => [String(i + 1), "Q" + i])];
-  sheets.Part3[1][1] = "y".repeat(301);
-  const { issues } = parseWsSheets("SPEAKING", sheets);
-  assert.ok(issues.some(i => i.sheet === "Part1" && /tối đa 30/.test(i.message)));
-  assert.ok(issues.some(i => i.sheet === "Part3" && /300 ký tự/.test(i.message)));
-});
-
-test("testTargetIssue: Test có sẵn hoặc Test kế tiếp thì hợp lệ", () => {
-  assert.equal(testTargetIssue(1, 3), null);
-  assert.equal(testTargetIssue(3, 3), null);
-  assert.equal(testTargetIssue(4, 3), null);
-  assert.match(testTargetIssue(5, 3), /thiếu Test 4/);
-  assert.equal(testTargetIssue(1, 0), null);
-});
-
-test("toWritingContent giữ ảnh Task 1, dạng bài và chủ đề của bản nháp cũ", () => {
-  const blank = writingSheets();
-  blank.Tasks[1][2] = "";
-  blank.Tasks[1][3] = "";
-  const { data } = parseWsSheets("WRITING", blank);
-  const existing = {
-    tasks: [
-      { prompt: "old", imagePath: "p/a.png", imageUrl: "u", essayType: "BAR", topic: "Env" },
-      { prompt: "old2", imagePath: "bad", imageUrl: "bad", essayType: null, topic: null },
-    ],
-  };
-  const content = toWritingContent(data, existing);
-  assert.equal(content.tasks[0].prompt, "Describe the chart.");
-  assert.equal(content.tasks[0].imagePath, "p/a.png");
-  assert.equal(content.tasks[0].essayType, "BAR");
-  assert.equal(content.tasks[1].imagePath, null);
-  assert.equal(toWritingContent(data, null).tasks[0].imagePath, null);
-});
-
-test("toSpeakingContent dùng hướng dẫn mặc định và giữ chủ đề cũ", () => {
-  const { data } = parseWsSheets("SPEAKING", speakingSheets());
-  const fresh = toSpeakingContent(data, null);
-  assert.match(fresh.part1.instruction, /Two or three/);
-  assert.match(fresh.part3.instruction, /Four or five/);
-  assert.equal(fresh.part2.cueCard, "## Describe a trip.");
-  const kept = toSpeakingContent(data, {
-    p13Minutes: 5,
-    part1: { instruction: "Custom", questions: [], topic: "Travel" },
-    part2: { prepMinutes: 1, speakMinutes: 2, cueCard: "", topic: null },
-    part3: { instruction: "", questions: [], topic: null },
-  });
-  assert.equal(kept.part1.instruction, "Custom");
-  assert.equal(kept.part1.topic, "Travel");
-  assert.match(kept.part3.instruction, /Four or five/);
-  assert.equal(kept.p13Minutes, 12);
 });
 
 test("Writing: dạng đề bài phải hợp với Task và hình thức, chủ đề tối đa 60 ký tự", () => {
@@ -176,23 +116,119 @@ test("Writing: dạng đề bài phải hợp với Task và hình thức, chủ
   assert.ok(issues.some(i => i.field === "topic" && i.row === 3));
 
   const general = writingSheets();
-  general.De_thi[1][1] = "General Training";
+  general.Huong_dan[1][1] = "General Training";
   general.Tasks[1][2] = "thư cảm ơn";
   const ok = parseWsSheets("WRITING", general);
   assert.deepEqual(ok.issues, []);
   assert.equal(ok.data.essayTypes[0], "LETTER_THANKS");
 });
 
-test("Dạng đề bài và chủ đề để trống thì giữ giá trị của bản nháp cũ", () => {
+test("Speaking hợp lệ: test_no ở đầu sheet Huong_dan, chủ đề ở từng Part", () => {
+  const { issues, data } = parseWsSheets("SPEAKING", speakingSheets());
+  assert.deepEqual(issues, []);
+  assert.equal(data.testNo, 1);
+  assert.equal(data.part1.length, 2);
+  assert.equal(data.cueCard, "## Describe a trip.");
+  assert.deepEqual(data.topics, ["Travel", null, "Health"]);
+  assert.equal(slotKeyOf(data), "SPEAKING");
+});
+
+test("Speaking: lỗi test_no, câu hỏi trống, cue card trống, chủ đề khác nhau trong một Part", () => {
+  const sheets = speakingSheets();
+  sheets.Part1.push(["3", "", ""]);
+  sheets.Part1.push(["4", "Another?", "Shopping"]);
+  sheets.Huong_dan[0][1] = "abc";
+  sheets.Part2[1] = ["", "x".repeat(61)];
+  sheets.Part3 = [["question_no", "question", "topic"]];
+  const { issues, data } = parseWsSheets("SPEAKING", sheets);
+  assert.equal(data, null);
+  const find = (sheet, field) => issues.find(i => i.sheet === sheet && i.field === field);
+  const p1 = issues.filter(i => i.sheet === "Part1");
+  assert.ok(p1.some(i => i.field === "question" && i.row === 4));
+  assert.ok(p1.some(i => i.field === "topic" && i.row === 5 && /khác "Travel"/.test(i.message)));
+  assert.equal(find("Huong_dan", "test_no").column, "B");
+  assert.equal(find("Part2", "cue_card").column, "A");
+  assert.equal(find("Part2", "topic").column, "B");
+  assert.match(find("Part3", "question").message, /ít nhất 1 câu/);
+});
+
+test("Speaking: chủ đề ghi ở dòng nào của Part cũng được; quá 30 câu hoặc câu quá dài", () => {
+  let sheets = speakingSheets();
+  sheets.Part1 = [["question_no", "question", "topic"], ["1", "A?", ""], ["2", "B?", "Work"]];
+  assert.deepEqual(parseWsSheets("SPEAKING", sheets).data.topics[0], "Work");
+
+  sheets = speakingSheets();
+  sheets.Part1 = [["question_no", "question", "topic"], ...Array.from({ length: 31 }, (_, i) => [String(i + 1), "Q" + i, ""])];
+  sheets.Part3[1][1] = "y".repeat(301);
+  const { issues } = parseWsSheets("SPEAKING", sheets);
+  assert.ok(issues.some(i => i.sheet === "Part1" && /tối đa 30/.test(i.message)));
+  assert.ok(issues.some(i => i.sheet === "Part3" && /300 ký tự/.test(i.message)));
+});
+
+test("Speaking: file cũ có cột giờ bị báo sai tiêu đề", () => {
+  const sheets = speakingSheets();
+  sheets.Part2 = [["prep_minutes", "speak_minutes", "cue_card"], ["1", "2", "x"]];
+  const { issues, data } = parseWsSheets("SPEAKING", sheets);
+  assert.equal(data, null);
+  assert.equal(issues[0].sheet, "Part2");
+  assert.equal(issues[0].row, 1);
+});
+
+test("testTargetIssue: Test có sẵn hoặc Test kế tiếp thì hợp lệ", () => {
+  assert.equal(testTargetIssue(1, 3), null);
+  assert.equal(testTargetIssue(3, 3), null);
+  assert.equal(testTargetIssue(4, 3), null);
+  assert.match(testTargetIssue(5, 3), /thiếu Test 4/);
+  assert.equal(testTargetIssue(1, 0), null);
+});
+
+test("toWritingContent giữ ảnh Task 1; dạng bài, chủ đề để trống thì giữ của bản nháp cũ", () => {
   const sheets = writingSheets();
+  sheets.Tasks[1][2] = "";
+  sheets.Tasks[1][3] = "";
   sheets.Tasks[2][2] = "";
   const { data } = parseWsSheets("WRITING", sheets);
-  const content = toWritingContent(data, { tasks: [
-    { prompt: "", imagePath: null, imageUrl: null, essayType: "TABLE", topic: "Old" },
-    { prompt: "", imagePath: null, imageUrl: null, essayType: "TWO_PART", topic: "Old2" },
-  ] });
-  assert.equal(content.tasks[0].essayType, "BAR_CHART");
-  assert.equal(content.tasks[0].topic, "Media");
+  const existing = {
+    tasks: [
+      { prompt: "old", imagePath: "p/a.png", imageUrl: "u", essayType: "TABLE", topic: "Env" },
+      { prompt: "old2", imagePath: "bad", imageUrl: "bad", essayType: "TWO_PART", topic: "Old2" },
+    ],
+  };
+  const content = toWritingContent(data, existing);
+  assert.equal(content.tasks[0].prompt, "Describe the chart.");
+  assert.equal(content.tasks[0].imagePath, "p/a.png");
+  assert.equal(content.tasks[0].essayType, "TABLE");
+  assert.equal(content.tasks[0].topic, "Env");
+  assert.equal(content.tasks[1].imagePath, null);
   assert.equal(content.tasks[1].essayType, "TWO_PART");
-  assert.equal(content.tasks[1].topic, "Old2");
+  assert.equal(toWritingContent(data, null).tasks[0].imagePath, null);
+
+  const filled = toWritingContent(parseWsSheets("WRITING", writingSheets()).data, existing);
+  assert.equal(filled.tasks[0].essayType, "BAR_CHART");
+  assert.equal(filled.tasks[0].topic, "Media");
+});
+
+test("toSpeakingContent: giờ lấy từ bản nháp (database), chưa có thì dùng mặc định; chủ đề từ tệp", () => {
+  const { data } = parseWsSheets("SPEAKING", speakingSheets());
+  const fresh = toSpeakingContent(data, null);
+  assert.match(fresh.part1.instruction, /Two or three/);
+  assert.match(fresh.part3.instruction, /Four or five/);
+  assert.equal(fresh.part2.cueCard, "## Describe a trip.");
+  assert.equal(fresh.p13Minutes, 12);
+  assert.equal(fresh.part2.prepMinutes, 1);
+  assert.equal(fresh.part2.speakMinutes, 2);
+  assert.equal(fresh.part1.topic, "Travel");
+  const kept = toSpeakingContent(data, {
+    p13Minutes: 15,
+    part1: { instruction: "Custom", questions: [], topic: "Old" },
+    part2: { prepMinutes: 2, speakMinutes: 3, cueCard: "", topic: "OldCue" },
+    part3: { instruction: "", questions: [], topic: null },
+  });
+  assert.equal(kept.part1.instruction, "Custom");
+  assert.equal(kept.part1.topic, "Travel");
+  assert.equal(kept.part2.topic, "OldCue");
+  assert.match(kept.part3.instruction, /Four or five/);
+  assert.equal(kept.p13Minutes, 15);
+  assert.equal(kept.part2.prepMinutes, 2);
+  assert.equal(kept.part2.speakMinutes, 3);
 });

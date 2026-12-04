@@ -6,6 +6,7 @@ import { usePracticeCatalog } from "./usePracticeCatalog";
 import { DesktopRequiredDialog } from "../exams/TestScreenGuard";
 import { styleOf, cssText } from "../../lib/shared/styles";
 import {
+  examAttemptPath,
   skillPage,
   startExam,
   titleMap,
@@ -92,7 +93,9 @@ export function WsCard({
         {desc || "—"}
       </div>
       <a
-        href={"#" + skillPage(item.skill)}
+        href={isW ? "#" + examAttemptPath("WritingTest", item.examId, {
+          skillId: item.examSkillId, section: item.orderNo,
+        }) : "#" + skillPage(item.skill)}
         onClick={(e) => {
           e.preventDefault();
           onStart(item);
@@ -214,7 +217,9 @@ export default function PracticeWsPage({ skill }: { skill: "WRITING" | "SPEAKING
   const shown = cards.slice((cur - 1) * PER_PAGE, cur * PER_PAGE);
 
   const start = (it: PracticeItem) => {
-    if (!startExam(skillPage(it.skill), it.examId, it.orderNo)) setGuard(true);
+    if (!startExam(skillPage(it.skill), it.examId, {
+      section: it.orderNo, skillId: it.examSkillId,
+    })) setGuard(true);
   };
   const note = (text: string) => (
     <div style={styleOf("color: #706473; font-size: 14px")}>{text}</div>

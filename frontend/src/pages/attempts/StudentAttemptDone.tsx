@@ -48,11 +48,12 @@ function Body() {
   const examId = query.get("examId");
   const userId = getAuthUser()?.id;
   const writingMode = query.get("skill") === "writing";
+  const writingSkillId = writingMode ? query.get("skillId") ?? undefined : undefined;
   const pageName = writingMode ? "WritingTest" : "SpeakingTest";
   const serverParam = query.get("attempt");
   // Bài làm thử với đề mẫu: không có lượt trên máy chủ.
   const sample = query.get("sample") === "1";
-  const [draft] = useState(() => loadDraft(draftKey(userId, pageName, examId)).draft);
+  const [draft] = useState(() => loadDraft(draftKey(userId, pageName, examId, writingSkillId)).draft);
   const finished = serverParam ? undefined : draft?.finished;
   const progress = writingMode ? draft?.state?.writing : draft?.state?.speaking;
   const clientId = progress?.attemptId;
@@ -94,6 +95,7 @@ function Body() {
         ? getAttemptSync({
             userId,
             examId,
+            examSkillId: writingMode ? writingSkillId ?? draft.state?.writing?.examSkillId : draft.state?.speaking?.examSkillId,
             clientAttemptId: clientId,
             mode: draft.options.mode,
             limitMinutes: draft.options.limitMinutes ?? 0,
@@ -103,7 +105,7 @@ function Body() {
             serverId: finished.serverAttemptId ?? progress?.serverAttemptId,
           })
         : null,
-    [clientId, finished, store, draft, userId, examId, progress?.serverAttemptId, writingMode],
+    [clientId, finished, store, draft, userId, examId, progress?.serverAttemptId, writingMode, writingSkillId],
   );
   // Writing: văn bản còn trên máy (nháp + bản chờ lưu), để xem lại và để lưu nốt.
   const [localTexts] = useState<Partial<Record<WritingTaskKey, string>>>(() => {
@@ -189,7 +191,7 @@ function Body() {
             if (outcome.expiredIds.length) params.set('expired', outcome.expiredIds.join(','));
             history.replaceState(history.state, '', '#StudentAttemptDone?' + params.toString());
           }
-          clearAttemptDraft(userId, pageName, examId);
+          clearAttemptDraft(userId, pageName, examId, undefined, writingSkillId);
           if (!writingMode) await purgeRecordings(recordingScope(userId, examId, sync.clientAttemptId));
         }
         if (stopped) return;
@@ -259,7 +261,7 @@ function Body() {
       window.removeEventListener("online", online);
       window.removeEventListener("offline", refreshView);
     };
-  }, [completed, sync, store, finished, userId, examId, writingMode, localTexts, pageName]);
+  }, [completed, sync, store, finished, userId, examId, writingMode, localTexts, pageName, writingSkillId]);
   const recordings: DoneRecording[] = completed
     ? (detail?.recordings ?? [])
         .filter((r) => r.status === 'UPLOADED')

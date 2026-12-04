@@ -72,7 +72,7 @@ export function getStudyActivityCalendar(year?: number) {
   return apiFetch<LearnerActivityCalendar>(year === undefined ? '/learner/activity-calendar' : `/learner/activity-calendar?year=${year}`);
 }
 
-type ResultFilters = { kind: ResultKind; skill?: LearnerSkill; group?: ResultGroup; limit: number };
+type ResultFilters = { kind: ResultKind | 'recent'; skill?: LearnerSkill; group?: ResultGroup; limit: number };
 
 export function getStudyResults(filters: ResultFilters & { before?: string }) {
   const params = new URLSearchParams({ kind: filters.kind, limit: String(filters.limit) });

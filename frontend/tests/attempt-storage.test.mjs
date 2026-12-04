@@ -47,6 +47,47 @@ test("findInProgressDraft reads the exact key, any skill, within 24 hours", () =
   assert.equal(findInProgressDraft("u1", "Other", "e1", NOW, stores), null);
 });
 
+test("Writing forms for one Test have independent resume entries and draft cleanup", async () => {
+  const { clearAttemptDraft, listInProgressInfo } = await import("../src/lib/attempts/attempt-storage.ts");
+  const stores = setup();
+  const academic = draftKey("u1", "WritingTest", "e1", "academic-skill");
+  const general = draftKey("u1", "WritingTest", "e1", "general-skill");
+  stores.local.setItem(academic, draft(NOW - 2000));
+  stores.local.setItem(general, draft(NOW - 1000));
+  const info = listInProgressInfo("u1", NOW, stores);
+  assert.equal(info.size, 2);
+  assert.equal(info.get(inProgressId("WritingTest", "e1", "academic-skill")).skillId, "academic-skill");
+  assert.equal(info.get(inProgressId("WritingTest", "e1", "general-skill")).skillId, "general-skill");
+
+  clearAttemptDraft("u1", "WritingTest", "e1", stores, "general-skill");
+  assert.equal(stores.local.getItem(general), null);
+  assert.ok(loadDraft(academic, NOW, stores).draft);
+});
+
+test("a confirmed legacy Writing draft keeps its content and never overwrites a scoped draft", async () => {
+  const { moveLegacyWritingDraft } = await import("../src/lib/attempts/attempt-storage.ts");
+  const stores = setup();
+  const legacy = draftKey("u1", "WritingTest", "e1");
+  const academic = draftKey("u1", "WritingTest", "e1", "academic-skill");
+  const general = draftKey("u1", "WritingTest", "e1", "general-skill");
+  stores.local.setItem(legacy, JSON.stringify({
+    ...JSON.parse(draft(NOW - 1000)),
+    state: { texts: { 1: "văn bản cũ" }, writing: { attemptId: "old-client", serverAttemptId: "old-server" } },
+  }));
+  stores.local.setItem(general, draft(NOW - 2000));
+
+  moveLegacyWritingDraft("u1", "e1", "general-skill", "old-client", stores, NOW);
+  moveLegacyWritingDraft("u1", "e1", "academic-skill", "different-client", stores, NOW);
+  assert.ok(loadDraft(legacy, NOW, stores).draft);
+  assert.equal(loadDraft(general, NOW, stores).draft?.state, undefined);
+  assert.equal(loadDraft(academic, NOW, stores).draft, null);
+
+  moveLegacyWritingDraft("u1", "e1", "academic-skill", "old-client", stores, NOW);
+  assert.equal(loadDraft(legacy, NOW, stores).draft, null);
+  assert.equal(loadDraft(academic, NOW, stores).draft?.state?.texts?.[1], "văn bản cũ");
+  assert.ok(loadDraft(general, NOW, stores).draft);
+});
+
 test("expired, malformed and savedAt-less drafts are not in progress and get removed on load", () => {
   const stores = setup();
   const key = draftKey("u1", "ReadingTest", "e1");

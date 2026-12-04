@@ -41,7 +41,7 @@ const envSchema = z.object({
   R2_RECORDINGS_BUCKET: bucketName.default('ieltspace-recordings-dev'),
   R2_VOCABULARY_BUCKET: z.preprocess(value => value === '' ? undefined : value, bucketName.optional()),
 
-  DATABASE_URL: z.string().min(1),
+  DATABASE_URL: z.string().url(),
   GROQ_API_KEY: z.string().optional(),
   MW_LEARNERS_KEY: z.string().optional(),
   MW_DICTIONARY_KEY: z.string().optional(),

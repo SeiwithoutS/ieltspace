@@ -16,12 +16,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** Máy chủ giả: đếm số lần gọi, cho phép gài lỗi theo bước. */
 function makeEnv({ attemptId = "srv1", failures = {} } = {}) {
   const store = createMemoryRecordingStore();
-  const calls = { request: [], put: [], confirm: [] };
+  const calls = { request: [], revisions: [], put: [], confirm: [] };
   const fail = { ...failures };
   let id = attemptId;
   const transport = {
     async requestUpload(a, input) {
       calls.request.push(input.questionId);
+      calls.revisions.push(input.revision);
       const f = fail.request?.shift();
       if (f) throw f;
       return { uploadUrl: "https://upload.invalid/" + input.questionId, path: "p" };
@@ -90,6 +91,18 @@ test("is idempotent: the same version is not uploaded twice, a new version is", 
   await env.queue.drain();
   assert.equal(env.calls.put.length, 2);
   env.queue.dispose();
+});
+
+test("Practice restore uploads the local retake when the server only has the earlier recording", async () => {
+  for (const remote of [100, undefined, 200]) {
+    const env = makeEnv();
+    await env.record("p1q0");
+    env.queue.markDone("p1q0", 0, 200, { revision: remote });
+    env.queue.enqueue("p1q0", 0, 200);
+    assert.equal((await env.queue.drain()).complete, true);
+    assert.deepEqual(env.calls.revisions, remote === 200 ? [] : [200]);
+    env.queue.dispose();
+  }
 });
 
 test("409 RECORDING_ALREADY_EXISTS counts as done without uploading the blob", async () => {
@@ -198,18 +211,19 @@ test("finish: completes only after uploads are done, and a failing complete stay
   env.queue.dispose();
 });
 
-test("draft keeps serverAttemptId and finished info, drops malformed ones", () => {
+test("draft keeps the Speaking version and serverAttemptId, drops malformed finish info", () => {
   const base = {
     options: { mode: "real", parts: [0, 1, 2], limitMinutes: 15 },
     seconds: 10,
     savedAt: 1,
     state: {
-      speaking: { attemptId: "a", stepId: "p1q0", index: 0, phase: "viewing", answered: [], serverAttemptId: "srv" },
+      speaking: { attemptId: "a", examSkillId: "skill-a", stepId: "p1q0", index: 0, phase: "viewing", answered: [], serverAttemptId: "srv" },
     },
     finished: { elapsedSeconds: 70, reason: "TIME_UP", answered: 3, finishedAt: 5, serverAttemptId: "srv" },
   };
   const parsed = parseAttemptDraft(JSON.stringify(base));
   assert.equal(parsed.state.speaking.serverAttemptId, "srv");
+  assert.equal(parsed.state.speaking.examSkillId, "skill-a");
   assert.equal(parsed.finished.reason, "TIME_UP");
   const bad = parseAttemptDraft(JSON.stringify({ ...base, finished: { reason: "NOPE" } }));
   assert.equal(bad.finished, undefined);
@@ -261,9 +275,8 @@ test("alreadyUploaded from the server skips PUT and confirms directly", async ()
   queue.dispose();
 });
 
-test("PUT rejected as duplicate (400 / 409 / statusCode 409) still confirms instead of failing", async () => {
+test("PUT rejected as duplicate still confirms instead of failing", async () => {
   for (const e of [
-    err(400, "UPLOAD_FAILED"),
     err(409, "RECORDING_ALREADY_EXISTS"),
     Object.assign(new Error("dup"), { status: 400, statusCode: "409" }),
   ]) {
@@ -276,6 +289,15 @@ test("PUT rejected as duplicate (400 / 409 / statusCode 409) still confirms inst
     assert.deepEqual(env.calls.confirm, ["p1q0"]);
     env.queue.dispose();
   }
+});
+
+test("PUT HTTP 400 without a duplicate code does not confirm an older object", async () => {
+  const env = makeEnv({ failures: { put: [err(400, "UPLOAD_FAILED"), err(400, "UPLOAD_FAILED")] } });
+  await env.record("p1q0");
+  env.queue.enqueue("p1q0", 0, 1);
+  assert.equal((await env.queue.drain()).failed, 1);
+  assert.deepEqual(env.calls.confirm, []);
+  env.queue.dispose();
 });
 
 test("ATTEMPT_TIME_EXPIRED / ATTEMPT_NOT_ACTIVE mark the item expired, not failed, and finish still completes", async () => {

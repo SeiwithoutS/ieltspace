@@ -61,9 +61,12 @@ export interface ServerRecording {
   status: string;
   durationMs: number;
   size: number;
+  revision?: number;
 }
 export interface SkillAttemptDetail {
   id: string;
+  /** Phiên bản đề gắn với lượt, kể cả khi đề đã lưu trữ. */
+  examSkillId?: string;
   /** Kỹ năng của lượt (máy chủ cũ có thể chưa trả). */
   skill?: "SPEAKING" | "WRITING";
   status: SkillAttemptStatus;
@@ -105,9 +108,10 @@ export function isNetworkError(error: unknown): boolean {
   return errorStatus(error) === 0 || errorCode(error) === "NETWORK_ERROR";
 }
 
-export function getSpeakingExam(examSkillId: string) {
+export function getSpeakingExam(examSkillId: string, attemptId?: string) {
   return apiFetch<SpeakingExamDto>(
-    "/learner/exam-skills/" + encodeURIComponent(examSkillId) + "/speaking",
+    "/learner/exam-skills/" + encodeURIComponent(examSkillId) + "/speaking" +
+      (attemptId ? "?attempt=" + encodeURIComponent(attemptId) : ""),
   );
 }
 export function getWritingExam(examSkillId: string) {

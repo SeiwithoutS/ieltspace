@@ -1,16 +1,18 @@
+import type { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma.js';
 import { HttpError } from '../../utils/http.js';
 import { writeAudit } from '../../shared/audit.js';
-import { lockExamSet, loadExamSetAdmin } from './exam-sets.service.js';
+import { lockExamSet, lockExamSetForSkill, loadExamSetAdmin } from './exam-sets.service.js';
 import { defaultDuration, validateSkillReady } from './exam-rules.js';
 import type { ExamSetAdminDto } from './exams.mapper.js';
 
-export async function createSkill(
+export async function createSkillInTx(
+  tx: Prisma.TransactionClient,
   examId: string,
   skill: 'LISTENING' | 'READING' | 'WRITING' | 'SPEAKING',
   form?: 'ACADEMIC' | 'GENERAL' | null,
   actorId?: string | null
-): Promise<ExamSetAdminDto> {
+) {
   // Validate skill/form relationship
   if (skill === 'READING' || skill === 'WRITING') {
     if (!form || (form !== 'ACADEMIC' && form !== 'GENERAL')) {
@@ -30,69 +32,79 @@ export async function createSkill(
     }
   }
 
+  const exam = await tx.exams.findUnique({
+    where: { id: examId },
+    select: { id: true, exam_set_id: true },
+  });
+
+  if (!exam) {
+    throw new HttpError(404, 'EXAM_NOT_FOUND', 'Không tìm thấy đề thi.');
+  }
+
+  await lockExamSet(tx, exam.exam_set_id);
+
+  // QB-09: chỉ khi ô chưa có dòng nào khác ARCHIVED (tức là chưa có DRAFT, PUBLISHED, HIDDEN)
+  const existingRows = await tx.exam_skills.findMany({
+    where: {
+      exam_id: examId,
+      skill,
+      form: form ?? null,
+    },
+  });
+
+  const hasActive = existingRows.some((r) => r.status !== 'ARCHIVED');
+  if (hasActive) {
+    throw new HttpError(
+      409,
+      'SLOT_EXISTS',
+      'Kỹ năng này đã tồn tại trong đề thi.'
+    );
+  }
+
+  // version_number = max + 1 tính cả ARCHIVED
+  let maxVersion = 0;
+  for (const r of existingRows) {
+    if (r.version_number > maxVersion) {
+      maxVersion = r.version_number;
+    }
+  }
+  const nextVersion = maxVersion + 1;
+
+  const duration = defaultDuration(skill);
+
+  const created = await tx.exam_skills.create({
+    data: {
+      exam_id: examId,
+      skill,
+      form: form ?? null,
+      version_number: nextVersion,
+      status: 'DRAFT',
+      duration_minutes: duration,
+      created_by: actorId ?? null,
+    },
+  });
+
+  await writeAudit(tx, {
+    actorId,
+    action: 'EXAM_SKILL_CREATE',
+    entityType: 'EXAM_SKILL',
+    entityId: created.id,
+    changeData: created,
+  });
+
+  return { created, examSetId: exam.exam_set_id };
+}
+
+export async function createSkill(
+  examId: string,
+  skill: 'LISTENING' | 'READING' | 'WRITING' | 'SPEAKING',
+  form?: 'ACADEMIC' | 'GENERAL' | null,
+  actorId?: string | null
+): Promise<ExamSetAdminDto> {
   try {
     return await prisma.$transaction(async (tx) => {
-      const exam = await tx.exams.findUnique({
-        where: { id: examId },
-        select: { id: true, exam_set_id: true },
-      });
-
-      if (!exam) {
-        throw new HttpError(404, 'EXAM_NOT_FOUND', 'Không tìm thấy đề thi.');
-      }
-
-      await lockExamSet(tx, exam.exam_set_id);
-
-      // QB-09: chỉ khi ô chưa có dòng nào khác ARCHIVED (tức là chưa có DRAFT, PUBLISHED, HIDDEN)
-      const existingRows = await tx.exam_skills.findMany({
-        where: {
-          exam_id: examId,
-          skill,
-          form: form ?? null,
-        },
-      });
-
-      const hasActive = existingRows.some((r) => r.status !== 'ARCHIVED');
-      if (hasActive) {
-        throw new HttpError(
-          409,
-          'SLOT_EXISTS',
-          'Kỹ năng này đã tồn tại trong đề thi.'
-        );
-      }
-
-      // version_number = max + 1 tính cả ARCHIVED
-      let maxVersion = 0;
-      for (const r of existingRows) {
-        if (r.version_number > maxVersion) {
-          maxVersion = r.version_number;
-        }
-      }
-      const nextVersion = maxVersion + 1;
-
-      const duration = defaultDuration(skill);
-
-      const created = await tx.exam_skills.create({
-        data: {
-          exam_id: examId,
-          skill,
-          form: form ?? null,
-          version_number: nextVersion,
-          status: 'DRAFT',
-          duration_minutes: duration,
-          created_by: actorId ?? null,
-        },
-      });
-
-      await writeAudit(tx, {
-        actorId,
-        action: 'EXAM_SKILL_CREATE',
-        entityType: 'EXAM_SKILL',
-        entityId: created.id,
-        changeData: created,
-      });
-
-      return loadExamSetAdmin(tx, exam.exam_set_id);
+      const { examSetId } = await createSkillInTx(tx, examId, skill, form, actorId);
+      return loadExamSetAdmin(tx, examSetId);
     });
   } catch (error: any) {
     if (error.code === 'P2002') {
@@ -209,6 +221,7 @@ export async function publishSkill(
   actorId?: string | null
 ): Promise<ExamSetAdminDto> {
   return prisma.$transaction(async (tx) => {
+    await lockExamSetForSkill(tx, skillId);
     const skill = await tx.exam_skills.findUnique({
       where: { id: skillId },
       include: {
@@ -245,8 +258,6 @@ export async function publishSkill(
         'Chỉ có thể đăng kỹ năng đang ở trạng thái Bản nháp (Đang soạn).'
       );
     }
-
-    await lockExamSet(tx, skill.exam.exam_set_id);
 
     // QB-12: Kiểm tra band_scale_id / grading_rule_id
     let assignedBandScaleId = skill.band_scale_id;

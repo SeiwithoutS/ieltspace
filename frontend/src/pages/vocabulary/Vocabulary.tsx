@@ -5,8 +5,7 @@ import { FlashcardIcon } from "../../components/vocabulary/FlashcardIcon";
 import { useEffect, useState, type ReactNode } from "react";
 import LearnerHeader from "../../components/navigation/LearnerHeader";
 import { navigate, useAuth } from "../../lib/auth/auth";
-import { apiFetch } from "../../lib/shared/api";
-import { getPersonalVocabulary, usePublishedVocabulary, type PublishedVocabularySet } from "../../lib/vocabulary/vocabulary-library";
+import { getPersonalVocabulary, updatePersonalVocabulary, usePublishedVocabulary, type PublishedVocabularySet } from "../../lib/vocabulary/vocabulary-library";
 import { WordCard } from "../../components/vocabulary/WordCard";
 import type { Word } from "../../data/vocabulary";
 import { cefrRank, cefrTags } from "../../lib/vocabulary/cefr";
@@ -67,7 +66,7 @@ export default function Vocabulary({ vocabularySetId: topic }: { vocabularySetId
   },[userId,personalRetry]);
   async function update(id:string, patch:{fav:boolean}|{note:string}) {
     try {
-      const saved = await apiFetch<typeof patch>(`/vocabulary/sets/me/personal/${id}`,{method:"PATCH",json:patch});
+      const saved = await updatePersonalVocabulary(id, patch);
       setNotes(current => ({...current,[id]:{...(current[id] ?? {fav:false,note:""}),...saved}}));
       setPersonalError(""); return true;
     } catch (error) { setPersonalError(error instanceof Error ? error.message : "Không lưu được dữ liệu cá nhân."); return false; }

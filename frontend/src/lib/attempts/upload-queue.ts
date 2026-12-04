@@ -35,6 +35,7 @@ export interface UploadTransport {
       durationMs: number;
       mimeType: string;
       size: number;
+      revision?: number;
     },
   ): Promise<{ uploadUrl: string; path: string; alreadyUploaded?: boolean }>;
   putBlob(uploadUrl: string, blob: Blob, mimeType: string): Promise<void>;
@@ -87,14 +88,6 @@ function isAlreadyExists(error: unknown): boolean {
     (e?.code === undefined ||
       e.code === "RECORDING_ALREADY_EXISTS" ||
       e.code === "UPLOAD_FAILED")
-  );
-}
-/** PUT bị storage từ chối vì trùng: 409 hoặc 400 (Supabase trả 400 cho trùng file). */
-function isDuplicatePut(error: unknown): boolean {
-  const code = (error as { code?: unknown })?.code;
-  return (
-    isAlreadyExists(error) ||
-    (status(error) === 400 && (code === "UPLOAD_FAILED" || code === undefined))
   );
 }
 /** Quá giờ làm bài hoặc lượt không còn hoạt động: không tải được nữa, cũng không nên thử lại. */
@@ -160,8 +153,10 @@ export class UploadQueue {
     this.kick();
   }
   /** Máy chủ đã có bản ghi này (đối chiếu sau khi vào lại bài). */
-  markDone(questionId: string, partIndex = 0, version?: number) {
+  markDone(questionId: string, partIndex: number, version?: number, matchPractice?: { revision?: number }) {
     const old = this.map.get(questionId);
+    if (matchPractice && version !== undefined && version !== matchPractice.revision) return;
+    if (old && version !== undefined && old.version !== version) return;
     this.map.set(questionId, {
       questionId,
       partIndex: old?.partIndex ?? partIndex,
@@ -275,6 +270,7 @@ export class UploadQueue {
           durationMs: Math.round(answer.durationMs),
           mimeType: answer.mimeType || answer.blob.type,
           size: answer.blob.size,
+          ...(version > 0 ? { revision: version } : {}),
         });
       } catch (e) {
         if (!isAlreadyExists(e)) throw e;
@@ -291,7 +287,7 @@ export class UploadQueue {
           );
         } catch (e) {
           // PUT lần hai bị từ chối vì file đã có: không đánh failed, đi tiếp sang xác nhận.
-          if (!isDuplicatePut(e)) throw e;
+          if (!isAlreadyExists(e)) throw e;
         }
       }
       try {

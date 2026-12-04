@@ -32,6 +32,7 @@ type CardRow = {
   topic: string;
   band: number;
   cover: SampleDocument["cover"];
+  audioClips?: { questionNumber: number; media: NonNullable<SampleDocument["cover"]> }[];
   publishedAt: Date | null;
   status?: SampleStatus;
   revision?: number;
@@ -275,7 +276,7 @@ export async function listSamples(
   const where = listWhere(input, admin);
   const offset = (input.page - 1) * input.pageSize;
 
-  const adminFields = admin
+  const additionalFields = admin
     ? Prisma.sql`,
         s.status,
         d.revision,
@@ -283,7 +284,14 @@ export async function listSamples(
         d.payload is distinct from s.published_payload
           as "hasUnpublishedChanges"
       `
-    : Prisma.empty;
+    : Prisma.sql`,
+        case when s.skill = 'SPEAKING' and jsonb_typeof(s.published_payload->'items') = 'array' then
+          coalesce((
+            select jsonb_agg(jsonb_build_object('questionNumber', position, 'media', item->'audio') order by position)
+            from jsonb_array_elements(s.published_payload->'items') with ordinality as clips(item, position)
+            where item->'audio'->>'mimeType' like 'audio/%'
+          ), '[]'::jsonb)
+        else '[]'::jsonb end as "audioClips"`;
 
   const ordering = admin
     ? Prisma.sql`d.updated_at desc, s.id desc`
@@ -307,7 +315,7 @@ export async function listSamples(
         (${payload}->>'band')::double precision as band,
         ${payload}->'cover' as cover,
         s.published_at as "publishedAt"
-        ${adminFields}
+        ${additionalFields}
       ${from}
       where ${where}
       order by ${ordering}

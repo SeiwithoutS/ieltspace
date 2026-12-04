@@ -28,6 +28,7 @@ export interface PassageHighlight {
 export interface SpeakingProgress {
   /** Mã lượt làm, một phần khóa bản ghi trong IndexedDB. */
   attemptId: string;
+  examSkillId?: string;
   /** Câu đang làm ("" khi đã hết câu). */
   stepId: string;
   index: number;
@@ -44,6 +45,7 @@ export interface WritingProgress {
   attemptId: string;
   /** Mã lượt làm trên máy chủ (đã tạo được); chưa có thì tạo lại bằng attemptId. */
   serverAttemptId?: string;
+  examSkillId?: string;
 }
 
 /** Persisted UI state. Keys also accept drafts saved before the TSX migration. */
@@ -105,6 +107,8 @@ export interface Snapshot {
   cancel?: () => Promise<void>;
 }
 export interface ScreenProps {
+  examId?: string | null;
+  examSkillId?: string;
   lrSession?: LrSession;
   onLrCompleted?: (id: string) => void;
   initialState?: AttemptState;

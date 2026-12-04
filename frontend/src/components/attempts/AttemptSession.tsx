@@ -12,6 +12,7 @@ import {
 } from "../../lib/auth/auth";
 import {
   errorStatus,
+  getSkillAttempt,
   getSkillAttemptTimed,
   type SkillAttemptDetail,
 } from "../../lib/attempts/skill-attempts-api";
@@ -48,6 +49,7 @@ import {
   clearLrLocalDrafts,
   draftKey,
   loadDraft,
+  moveLegacyWritingDraft,
   readLrLocalDraft,
   rememberLrLocalDraft,
   speakingBegan,
@@ -94,9 +96,11 @@ function doneUrl(
   examId: string | null,
   extra: Record<string, string>,
   skill = "Speaking",
+  writingSkillId?: string,
 ): string {
   const params = new URLSearchParams(extra);
   if (skill === "Writing") params.set("skill", "writing");
+  if (writingSkillId) params.set("skillId", writingSkillId);
   if (examId) params.set("examId", examId);
   return "StudentAttemptDone?" + params.toString();
 }
@@ -105,15 +109,50 @@ export interface AttemptResult {
   mode: AttemptMode;
   limitMinutes: number;
 }
-export default function AttemptSession({
-  page,
-  Screen,
-  onFinish,
-}: {
+type AttemptSessionProps = {
   page: string;
   Screen: React.ComponentType<ScreenProps>;
   onFinish?: (result: AttemptResult) => void;
-}) {
+};
+
+export default function AttemptSession(props: AttemptSessionProps) {
+  return props.page === "WritingTest" ? <WritingDraftGate {...props} /> : <Session {...props} />;
+}
+
+function WritingDraftGate(props: AttemptSessionProps) {
+  const [query] = useState(() => new URLSearchParams(location.hash.split("?")[1]));
+  const examId = query.get("examId");
+  const skillId = query.get("skillId");
+  const userId = getAuthUser()?.id;
+  const [legacy] = useState(() => {
+    if (!userId || !examId || !skillId || loadDraft(draftKey(userId, props.page, examId, skillId)).draft) return null;
+    return loadDraft(draftKey(userId, props.page, examId)).draft;
+  });
+  const progress = legacy?.state?.writing;
+  const oldServerId = legacy?.finished?.serverAttemptId ?? progress?.serverAttemptId;
+  const [checking, setChecking] = useState(!!progress && !!(progress.examSkillId || oldServerId));
+
+  useEffect(() => {
+    if (!userId || !examId || !skillId || !progress || (!progress.examSkillId && !oldServerId)) return;
+    let active = true;
+    const timer = window.setTimeout(() => { active = false; setChecking(false); }, 5000);
+    const known = progress.examSkillId ?? (oldServerId ? getSkillAttempt(oldServerId).then(detail => detail.examSkillId) : undefined);
+    void Promise.resolve(known).then(version => {
+      if (active && version === skillId) moveLegacyWritingDraft(userId, examId, skillId, progress.attemptId);
+    }).catch(() => {
+      // Không xác minh được phiên bản: giữ nháp cũ cho luồng tiếp tục cũ.
+    }).finally(() => {
+      if (active) setChecking(false);
+      window.clearTimeout(timer);
+    });
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [examId, oldServerId, progress, skillId, userId]);
+
+  if (checking) return <div role="status" className="attempt-sans [padding:40px_32px] text-center [color:var(--attempt-text-706473)]">Đang tải đề…</div>;
+  return <Session {...props} />;
+}
+
+function Session({ page, Screen, onFinish }: AttemptSessionProps) {
   const skill = page.replace("Test", "");
   // Speaking và Writing có lượt làm trên máy chủ và tính giờ theo mốc tuyệt đối (đồng hồ chạy cả khi rời đi).
   const epoched = skill === "Speaking" || skill === "Writing";
@@ -122,9 +161,10 @@ export default function AttemptSession({
   const userId = getAuthUser()?.id;
   const examId = query.get("examId");
   const resumeId = objectiveSkill ? query.get("attempt") : null;
-  const lrSkillId = objectiveSkill ? query.get("skillId") : null;
+  const writingSkillId = skill === "Writing" && examId ? query.get("skillId") ?? undefined : undefined;
+  const skillScope = objectiveSkill ? query.get("skillId") ?? undefined : writingSkillId;
   const serverObjective = objectiveSkill && !!(resumeId || examId);
-  const key = draftKey(userId, page, resumeId ? "lr:" + resumeId : examId, resumeId ? undefined : lrSkillId ?? undefined);
+  const key = draftKey(userId, page, resumeId ? "lr:" + resumeId : examId, resumeId ? undefined : skillScope);
   const activeKey = useRef(key);
   const storage = draftStorage();
   const [draft] = useState(() => resumeId
@@ -198,7 +238,7 @@ export default function AttemptSession({
   const [busy, setBusy] = useState(false);
   const [submitError, setSubmitError] = useState("");
   useEffect(() => {
-    if (redirectDone) navigate(doneUrl(examId, {}, skill));
+    if (redirectDone) navigate(doneUrl(examId, {}, skill, writingSkillId));
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const real = options?.mode === "real";
   // Giới hạn do máy chủ quy định (từ deadlineAt) thắng mức đã chọn trong nháp.
@@ -261,7 +301,7 @@ export default function AttemptSession({
       if (id) clearLrLocalDrafts(userId, page, id);
       removeLocalDraft();
     } else {
-      clearAttemptDraft(userId, page, examId);
+      clearAttemptDraft(userId, page, examId, undefined, writingSkillId);
       if (skill === "Speaking") {
         await purgeRecordings(recordingPrefix(userId, examId));
         clearAttemptDraft(userId, page, examId);
@@ -534,6 +574,7 @@ export default function AttemptSession({
               answered: String(uploaded),
             },
             skill,
+            writingSkillId,
           ),
         );
       } else if (result.kind === "gone") {
@@ -647,6 +688,7 @@ export default function AttemptSession({
               answered: String(outcome.answered),
             },
             skill,
+            writingSkillId,
           ),
         );
       } else if (outcome.status === "completed") {
@@ -663,6 +705,7 @@ export default function AttemptSession({
                 : {}),
             },
             skill,
+            writingSkillId,
           ),
         );
       } else {
@@ -679,7 +722,7 @@ export default function AttemptSession({
         } catch {
           // Không ghi được draft: bản ghi vẫn còn trong IndexedDB/bộ nhớ của phiên này.
         }
-        navigate(doneUrl(examId, { elapsed: String(elapsedSeconds) }, skill));
+        navigate(doneUrl(examId, { elapsed: String(elapsedSeconds) }, skill, writingSkillId));
       }
       return;
     }
@@ -791,6 +834,8 @@ export default function AttemptSession({
             autosave(serverObjective && changed);
           }}
           initialState={serverObjective ? lrInitial : draft?.state}
+          examId={examId}
+          examSkillId={writingSkillId}
           lrSession={lrSession}
           onLrCompleted={showLrResult}
           savedAt={savedAt}

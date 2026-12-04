@@ -5,10 +5,7 @@ import { TOPIC_MAX_LENGTH, WRITING_ESSAY_TYPE_CODES } from './exam-labels.js';
 import { prisma } from '../../lib/prisma.js';
 import { asyncHandler, HttpError } from '../../utils/http.js';
 import { idParamSchema } from './exams.schemas.js';
-import {
-  type ExamSetWithRelations,
-  toExamSetPublicDto,
-} from './exams.mapper.js';
+import { toExamSetPublicDto } from './exams.mapper.js';
 
 export const publicExamsRouter = Router();
 
@@ -18,6 +15,8 @@ const practiceQuerySchema = z.object({
   essayType: z.enum(WRITING_ESSAY_TYPE_CODES).optional(),
   topic: z.string().trim().min(1).max(TOPIC_MAX_LENGTH).optional(),
 });
+
+const completedAttemptCount = { select: { attempts: { where: { status: 'COMPLETED' } } } };
 
 // P0: GET /exam-sets (danh sách bộ đề công khai, không cần đăng nhập)
 publicExamsRouter.get(
@@ -65,9 +64,7 @@ publicExamsRouter.get(
         exams: {
           include: {
             skills: true,
-            _count: {
-              select: { attempts: true },
-            },
+            _count: completedAttemptCount,
           },
         },
       },
@@ -92,44 +89,13 @@ publicExamsRouter.get(
         cover_url: true,
         exams: {
           select: {
-            id: true,
-            _count: {
-              select: { attempts: true },
-            },
+            _count: completedAttemptCount,
           },
         },
       },
     });
 
-    // Lấy attempts count cho set hiện tại
-    const attemptCounts = await prisma.$queryRaw<Array<{ exam_id: string; count: bigint }>>`
-      select exam_id, count(*)::bigint as count
-      from public.attempts
-      where status = 'COMPLETED'
-        and exam_id in (
-          select id from public.exams where exam_set_id = ${set.id}::uuid
-          union
-          select id from public.exams where exam_set_id in (${
-            relatedSets.length > 0
-              ? prisma.$queryRaw`select id from public.exam_sets where category_id = ${set.category_id}::uuid and status = 'PUBLISHED'`
-              : set.id
-          })
-        )
-      group by exam_id
-    `.catch(() => [] as Array<{ exam_id: string; count: bigint }>);
-
-    const countMap = new Map<string, number>();
-    for (const row of attemptCounts) {
-      countMap.set(row.exam_id, Number(row.count));
-    }
-
-    const publicDto = toExamSetPublicDto(
-      set as unknown as ExamSetWithRelations,
-      relatedSets,
-      countMap
-    );
-
-    res.json(publicDto);
+    res.json(toExamSetPublicDto(set, relatedSets));
   })
 );
 

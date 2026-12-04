@@ -172,6 +172,7 @@ test('SAMPLE-01 handlers and authorization guards against isolated PostgreSQL', 
     const list = (router, query = {}) => call(router, 'get', '/', { query });
     assert.equal((await list(admin, { q: winner.document.title })).body.pagination.total, 1);
     assert.equal((await list(publicRouter, { q: '100%' })).body.pagination.total, 1);
+    assert.deepEqual((await list(publicRouter, { q: '100%' })).body.samples[0].audioClips, []);
     assert.equal((await list(publicRouter, { q: '_' })).body.pagination.total, 0);
     assert.equal((await list(publicRouter, { page: '2', pageSize: '1' })).body.samples.length, 0);
     await transition('HIDE', 3);
@@ -197,6 +198,8 @@ test('SAMPLE-01 handlers and authorization guards against isolated PostgreSQL', 
       assert.equal(result.document.sampleType, document.sampleType);
     }
     const noImage = (await create(academic)).body.sample;
+    assert.ok((await list(publicRouter, { skill: 'SPEAKING' })).body.samples
+      .every(card => card.audioClips.length === 0));
     await assert.rejects(transition('PUBLISH', 1, noImage.id),
       error => errorIs('SAMPLE_PUBLICATION_INVALID', 400)(error) && error.details.issues[0].path.join('.') === 'document.promptImage');
 
@@ -317,6 +320,8 @@ test('SAMPLE-01 handlers and authorization guards against isolated PostgreSQL', 
       assert.deepEqual(savedSpeaking.body.sample.document.items, [{ ...item, audio }]);
       await transition('PUBLISH', 2, spoken.id);
       assert.match((await sign(publicRouter, spoken.id, audio.path)).body.url, /token=fixture$/);
+      const part2Card = (await list(publicRouter, { sampleType: 'SPEAKING_PART_2' })).body.samples.find(card => card.id === spoken.id);
+      assert.deepEqual(part2Card.audioClips, [{ questionNumber: 1, media: audio }]);
       await transition('HIDE', 7, noImage.id);
       const { body: { asset: fresh } } = await upload(spoken.id, 'audio', wav, 'audio/wav');
       await engine.query("update public.sample_media_assets set created_at = now() - interval '8 days' where path <> $1", [fresh.path]);
@@ -352,6 +357,30 @@ test('SAMPLE-01 handlers and authorization guards against isolated PostgreSQL', 
       assert.equal(storageObjects.has(promptImage.path), false);
       assert.equal((await engine.query('select 1 from public.sample_media_assets where path = $1', [promptImage.path])).rows.length, 0);
       assert.deepEqual(new Set(storageObjects), new Set([replacement.path, audio.path, fresh.path]));
+
+      const part3 = { ...speaking, sampleType: 'SPEAKING_PART_3', part: 3, items: [
+        item, { ...item, id: randomUUID() }, { ...item, id: randomUUID() },
+      ] };
+      const multi = (await create(part3)).body.sample;
+      const first = (await upload(multi.id, 'audio', wav, 'audio/wav')).body.asset;
+      const third = (await upload(multi.id, 'audio', wav, 'audio/wav')).body.asset;
+      const document = { ...part3, items: [
+        { ...part3.items[0], audio: first }, part3.items[1], { ...part3.items[2], audio: third },
+      ] };
+      const saveMultiDraft = (revision, draft) => call(admin, 'put', '/:id/draft', {
+        params: { id: multi.id }, body: { revision, document: draft },
+      });
+      const readCard = async () => (await list(publicRouter, { sampleType: 'SPEAKING_PART_3' }))
+        .body.samples.find(card => card.id === multi.id);
+      await saveMultiDraft(1, document);
+      assert.equal(await readCard(), undefined);
+      await transition('PUBLISH', 2, multi.id);
+      const clips = [{ questionNumber: 1, media: first }, { questionNumber: 3, media: third }];
+      assert.deepEqual((await readCard()).audioClips, clips);
+      await saveMultiDraft(3, part3);
+      assert.deepEqual((await readCard()).audioClips, clips);
+      await transition('HIDE', 4, multi.id);
+      assert.equal(await readCard(), undefined);
     } finally {
       globalThis.fetch = realFetch;
     }

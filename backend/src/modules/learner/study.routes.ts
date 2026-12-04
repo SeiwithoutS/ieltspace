@@ -149,6 +149,7 @@ export function createLearnerStudyRouter(db: typeof prisma = prisma) {
         return false;
       }
       if (setId) {
+        // Publishing takes an exclusive lock on the same set before replacing its words.
         const [set] = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM public.vocabulary_sets WHERE id = ${setId}::uuid FOR KEY SHARE`;
         if (!set) throw new HttpError(400, 'UNKNOWN_FLASHCARD_SET', 'Bộ từ của phiên ôn không còn tồn tại.');
       }
@@ -177,8 +178,14 @@ export function createLearnerStudyRouter(db: typeof prisma = prisma) {
         SELECT ${input.id}::uuid, c.word_id, c.card_no, c.rating IS NOT NULL, c.rating,
           CASE WHEN c.rating IS NOT NULL THEN ${finished}::timestamptz END
         FROM jsonb_to_recordset(${items}::jsonb) AS c(word_id uuid, card_no int, rating text)
-        JOIN public.vocabularies v ON v.id = c.word_id`;
-      if (inserted !== input.cardIds.length) throw new HttpError(400, 'UNKNOWN_FLASHCARD', 'Một số thẻ trong phiên không còn tồn tại.');
+        JOIN public.vocabularies v ON v.id = c.word_id
+        ${setId ? Prisma.sql`JOIN public.vocabulary_set_items si ON si.set_id = ${setId}::uuid AND si.vocabulary_id = v.id` : Prisma.empty}`;
+      if (inserted !== input.cardIds.length) {
+        const message = setId
+          ? 'Một số thẻ trong phiên không thuộc bộ từ đã chọn hoặc không còn tồn tại.'
+          : 'Một số thẻ trong phiên không còn tồn tại.';
+        throw new HttpError(400, 'UNKNOWN_FLASHCARD', message);
+      }
       if (reviews.size >= minimum) {
         await tx.$executeRaw`INSERT INTO public.learning_activities (user_id,activity_type,flashcard_session_id,completed_at)
           VALUES (${userId}::uuid,'FLASHCARD',${input.id}::uuid,${finished})

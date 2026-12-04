@@ -46,8 +46,11 @@ export function createAttemptsRouter(deps?: Partial<AttemptsDeps>, db: typeof pr
 
   router.get('/exam-skills/:examSkillId/speaking', asyncHandler(async (req, res) => {
     const { examSkillId } = parse(examSkillParamSchema, req.params, 'EXAM_SKILL_NOT_FOUND');
+    const ownerAttempt = req.query.attempt === undefined ? undefined : {
+      userId: uid(req), id: parse(idParamSchema, { id: req.query.attempt }, 'ATTEMPT_NOT_FOUND').id,
+    };
     res.setHeader('Cache-Control', 'no-store');
-    res.json(await service.getSpeakingContent(examSkillId));
+    res.json(await service.getSpeakingContent(examSkillId, ownerAttempt));
   }));
 
   router.get('/exam-skills/:examSkillId/writing', asyncHandler(async (req, res) => {

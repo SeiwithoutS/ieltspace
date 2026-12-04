@@ -21,7 +21,7 @@ test('W/S đã lưu: quyền, phạm vi, đếm phiên và chạy lại job dọ
   const { createAttemptsRepository } = await import('../dist/modules/attempts/attempts.repository.js');
   const { cleanupAttemptContent } = await import('../dist/modules/attempts/attempts.service.js');
   const { startAttemptCleanupWorker } = await import('../dist/jobs/attempt-cleanup.js');
-  const { readLearnerResults, readLearnerDashboard, readLearningProgress } = await import('../dist/modules/learner/study-overview.js');
+  const { historyQuery, readLearnerResults, readLearnerDashboard, readLearningProgress } = await import('../dist/modules/learner/study-overview.js');
   const db = new PGlite();
   let stop;
   try {
@@ -41,11 +41,11 @@ test('W/S đã lưu: quyền, phạm vi, đếm phiên và chạy lại job dọ
       };
     }
     const owner = randomUUID(), other = randomUUID(), setId = randomUUID(), examId = randomUUID();
-    const writing = randomUUID(), speaking = randomUUID(), reading = randomUUID();
+    const writing = randomUUID(), generalWriting = randomUUID(), speaking = randomUUID(), reading = randomUUID();
     await db.query(`INSERT INTO public.users(id,full_name) VALUES ($1,'Chủ bài'),($2,'Người học khác')`, [owner, other]);
     await db.query(`INSERT INTO public.exam_sets(id,name,status,published_at) VALUES ($1,'WS test','PUBLISHED',now())`, [setId]);
     await db.query(`INSERT INTO public.exams(id,exam_set_id,title,order_no) VALUES ($1,$2,'Test 1',1)`, [examId, setId]);
-    const skills = [[writing, 'WRITING', 'ACADEMIC', 2, 'TASK'],
+    const skills = [[writing, 'WRITING', 'ACADEMIC', 2, 'TASK'], [generalWriting, 'WRITING', 'GENERAL', 2, 'TASK'],
       [speaking, 'SPEAKING', null, 3, 'PART'], [reading, 'READING', 'ACADEMIC', 1, 'PASSAGE']];
     for (const [id, skill, form, count, sectionType] of skills) {
       await db.query(`INSERT INTO public.exam_skills(id,exam_id,skill,form,version_number,status,duration_minutes,published_at)
@@ -53,21 +53,43 @@ test('W/S đã lưu: quyền, phạm vi, đếm phiên và chạy lại job dọ
       await db.query(`INSERT INTO public.exam_sections(exam_skill_id,title,section_type,order_no)
         SELECT $1,'Phần ' || n,$3,n FROM generate_series(1,$2::int) n`, [id, count, sectionType]);
     }
+    const speakingParts = (await db.query(`SELECT id,order_no FROM public.exam_sections WHERE exam_skill_id=$1 ORDER BY order_no`, [speaking])).rows;
+    for (const part of speakingParts.filter(part => part.order_no !== 2)) {
+      const { rows: [group] } = await db.query(`INSERT INTO public.question_groups (section_id,question_type,order_no)
+        VALUES ($1,'SPEAKING_QUESTION',1) RETURNING id`, [part.id]);
+      await db.query(`INSERT INTO public.questions (question_group_id,content,question_type,order_no)
+        VALUES ($1,'{"text":" "}'::jsonb,'SPEAKING_QUESTION',1),($1,'{"text":"Question?"}'::jsonb,'SPEAKING_QUESTION',2)`, [group.id]);
+    }
     const sql = { ...client(db), $transaction: fn => db.transaction(tx => fn(client(tx))), exam_skills: {
       // Chỉ mô phỏng Prisma relation adapter. CRUD lượt làm, lịch sử và job dùng SQL sản phẩm với schema thật.
       async findFirst({ where }) {
         const skill = skills.find(([id, name]) => id === where.id && name === where.skill);
         if (!skill) return null;
+        const { rows: [version] } = await db.query('SELECT status FROM public.exam_skills WHERE id=$1', [where.id]);
+        if (where.status && version.status !== where.status) return null;
         const sections = (await db.query('SELECT * FROM public.exam_sections WHERE exam_skill_id=$1 ORDER BY order_no', [where.id])).rows;
         return { id: where.id, exam_id: examId, form: skill[2], exam: { title: 'Test 1' }, duration_minutes: 60, sections };
+      },
+    }, exam_sections: {
+      async findFirst({ where }) {
+        const { rows: [section] } = await db.query(`SELECT * FROM public.exam_sections WHERE exam_skill_id=$1 AND order_no=$2`, [where.exam_skill_id, where.order_no]);
+        if (!section) return null;
+        const { rows: groups } = await db.query(`SELECT * FROM public.question_groups WHERE section_id=$1 ORDER BY order_no`, [section.id]);
+        return { ...section, groups: await Promise.all(groups.map(async group => ({ ...group,
+          questions: (await db.query(`SELECT * FROM public.questions WHERE question_group_id=$1 ORDER BY order_no`, [group.id])).rows,
+        }))) };
       },
     } };
     const repo = createAttemptsRepository(sql);
     let now = new Date();
     const files = new Set();
+    const signedUploads = [];
     let failDelete = false;
     const storage = {
-      createUploadUrl: async path => `https://example.com/${path}`,
+      createUploadUrl: async path => {
+        signedUploads.push(path);
+        return `https://example.com/${path}`;
+      },
       statObject: async path => files.has(path) ? { size: 4 } : null,
       createDownloadUrl: async (path, ttl) => `https://example.com/${path}?ttl=${ttl}`,
       removeObjects: async paths => {
@@ -78,7 +100,7 @@ test('W/S đã lưu: quyền, phạm vi, đếm phiên và chạy lại job dọ
     const deps = { repo, storage, clock: () => now };
     const router = createAttemptsRouter(deps, sql);
     const invoke = (handler, req) => new Promise((done, reject) => {
-      const res = { code: 200, status(n) { this.code = n; return this; }, json(body) { done({ status: this.code, body }); },
+      const res = { code: 200, status(n) { this.code = n; return this; }, setHeader() {}, json(body) { done({ status: this.code, body }); },
         end() { done({ status: this.code }); } };
       handler(req, res, reject);
     });
@@ -108,13 +130,25 @@ test('W/S đã lưu: quyền, phạm vi, đếm phiên và chạy lại job dọ
     const s = (await call('', 'post', { body: request(speaking, [3, 1]) })).body.id;
     const audio = { partIndex: 2, questionId: 'p3q0', mimeType: 'audio/webm', durationMs: 10, size: 4 };
     await assert.rejects(call('/:id/recordings', 'post', { id: s, body: { ...audio, partIndex: 1 } }), { code: 'INVALID_PART' });
+    await assert.rejects(call('/:id/recordings', 'post', { id: s, body: { ...audio, partIndex: 0 } }), { statusCode: 400, code: 'QUESTION_PART_MISMATCH' });
+    await assert.rejects(call('/:id/recordings', 'post', { id: s, body: { ...audio, questionId: 'p3q1' } }), { statusCode: 400, code: 'INVALID_QUESTION' });
+    assert.equal(signedUploads.length, 0);
+    assert.equal((await db.query('select id from public.submission_contents where skill_attempt_id=$1', [s])).rows.length, 0);
     const upload = await call('/:id/recordings', 'post', { id: s, body: audio });
     files.add(upload.body.path);
     await call('/:id/recordings/:questionId/confirm', 'post', { id: s, questionId: audio.questionId });
+    assert.deepEqual((await db.query('select question_key, section_id, recording_status from public.submission_contents where skill_attempt_id=$1', [s])).rows,
+      [{ question_key: audio.questionId, section_id: speakingParts[2].id, recording_status: 'UPLOADED' }]);
     await complete(s);
     const url = user => call('/:id/recordings/:questionId/url', 'get', { id: s, questionId: audio.questionId, user });
     await assert.rejects(url(other), { statusCode: 404 });
     assert.equal((await url(owner)).status, 200);
+    const recent = historyQuery.parse({ kind: 'recent', limit: '4' });
+    const recentItems = (await readLearnerResults(sql, owner, recent)).items;
+    assert.deepEqual(recentItems.map(({ id, band, accuracy, recordingCount }) => ({ id, band, accuracy, recordingCount })),
+      [{ id: s, band: null, accuracy: null, recordingCount: 1 }]);
+    assert.deepEqual((await readLearnerResults(sql, other, recent)).items, []);
+    assert.deepEqual((await readLearnerResults(sql, owner, { kind: 'all' })).items, []);
     const history = () => readLearnerResults(sql, owner, { kind: 'all', group: 'WS' });
     assert.deepEqual((await history()).items.map(row => [row.skill, row.scope, row.sections]).sort(),
       [['SPEAKING', 'FULL_SKILL', [1, 3]], ['WRITING', 'FULL_SKILL', [2]]]);
@@ -126,6 +160,15 @@ test('W/S đã lưu: quyền, phạm vi, đếm phiên và chạy lại job dọ
 
     const stale = (await call('', 'post', { body: request(speaking, [2]) })).body.id;
     const cancelled = (await call('', 'post', { body: request(speaking, [3]) })).body.id;
+    await db.query(`UPDATE public.exam_skills SET status='ARCHIVED' WHERE id=$1`, [speaking]);
+    const speakingContent = router.stack.find(layer => layer.route?.path === '/exam-skills/:examSkillId/speaking').route.stack.at(-1).handle;
+    const openSpeaking = (id, user = owner, skillId = speaking) => invoke(speakingContent, {
+      params: { examSkillId: skillId }, query: id ? { attempt: id } : {}, appUser: { id: user },
+    });
+    await assert.rejects(openSpeaking(), { statusCode: 404 });
+    await assert.rejects(openSpeaking(cancelled, other), { statusCode: 404 });
+    await assert.rejects(openSpeaking(cancelled, owner, writing), { statusCode: 404 });
+    assert.equal((await openSpeaking(cancelled)).body.examSkillId, speaking);
     const cancelledUpload = await call('/:id/recordings', 'post', { id: cancelled, body: audio });
     files.add(cancelledUpload.body.path);
     failDelete = true;
@@ -180,6 +223,18 @@ test('W/S đã lưu: quyền, phạm vi, đếm phiên và chạy lại job dọ
     assert.equal(realProgress.todaySessions, 3);
     assert.equal(realProgress.todayGoalSessions, 1);
     assert.deepEqual((await readLearnerDashboard(sql, owner, 7)).skills, { SPEAKING: 1, WRITING: 2 });
+
+    const forms = [[writing, 'Academic draft'], [generalWriting, 'General Training draft']];
+    const drafts = await Promise.all(forms.map(async ([skill, writingText]) => {
+      const { body: { id } } = await call('', 'post', { body: request(skill, [1]) });
+      await call('/:id/writing/:taskKey', 'put', { id, taskKey: 'task1', body: { text: writingText } });
+      return id;
+    }));
+    assert.notEqual(...drafts);
+    for (const [index, [skill, writingText]] of forms.entries()) {
+      assert.equal((await call('/:id', 'get', { id: drafts[index] })).body.examSkillId, skill);
+      assert.equal((await call('/:id/writing/:taskKey', 'get', { id: drafts[index], taskKey: 'task1' })).body.text, writingText);
+    }
   } finally {
     await stop?.();
     await db.close();

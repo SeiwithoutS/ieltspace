@@ -69,7 +69,7 @@ export type UpsertRecordingInput = {
 export type ExpiredAttempt = { id: string; paths: string[] };
 
 export type AttemptsRepository = {
-  findPublishedSkill(examSkillId: string, skill: AttemptSkill): Promise<PublishedSkill | null>;
+  findSkill(examSkillId: string, skill: AttemptSkill, allowUnpublished?: boolean): Promise<PublishedSkill | null>;
   findByClientAttemptId(userId: string, clientAttemptId: string): Promise<AttemptRecord | null>;
   createAttempt(input: {
     userId: string;
@@ -84,6 +84,7 @@ export type AttemptsRepository = {
   }): Promise<{ attempt: AttemptRecord; created: boolean }>;
   getAttempt(id: string): Promise<AttemptRecord | null>;
   resolveSectionId(attempt: AttemptRecord, partIndex: number): Promise<string | null>;
+  getSpeakingPart(examSkillId: string, orderNo: number): Promise<(RawSection & { id: string }) | null>;
   listRecordings(skillAttemptId: string): Promise<RecordingRecord[]>;
   // Văn bản Writing: dùng khóa Task, có thể suy ra từ section_id với bản ghi cũ.
   listWritingTexts(skillAttemptId: string): Promise<WritingTextRecord[]>;
@@ -192,6 +193,24 @@ function toRecording(row: RecordingRow): RecordingRecord {
   };
 }
 
+const wsSectionContent = {
+  order_no: true,
+  title: true,
+  section_type: true,
+  image_path: true,
+  instruction: true,
+  content: true,
+  config: true,
+  groups: {
+    orderBy: { order_no: 'asc' },
+    select: {
+      order_no: true,
+      question_type: true,
+      questions: { orderBy: { order_no: 'asc' }, select: { order_no: true, question_type: true, content: true } },
+    },
+  },
+} satisfies Prisma.exam_sectionsSelect;
+
 export function createAttemptsRepository(db: typeof prisma = prisma): AttemptsRepository {
   const getById = async (client: Pick<typeof prisma, '$queryRaw'>, id: string) => {
     const [row] = await client.$queryRaw<AttemptRow[]>`
@@ -221,10 +240,10 @@ export function createAttemptsRepository(db: typeof prisma = prisma): AttemptsRe
   }
 
   return {
-    async findPublishedSkill(examSkillId, kind) {
+    async findSkill(examSkillId, kind, allowUnpublished = false) {
       // Không select đáp án/bằng chứng; Speaking/Writing chỉ cần đề bài và cấu hình.
       const skill = await db.exam_skills.findFirst({
-        where: { id: examSkillId, skill: kind, status: 'PUBLISHED', exam: { exam_set: { status: 'PUBLISHED' } } },
+        where: { id: examSkillId, skill: kind, ...(allowUnpublished ? {} : { status: 'PUBLISHED', exam: { exam_set: { status: 'PUBLISHED' } } }) },
         select: {
           id: true,
           form: true,
@@ -233,23 +252,7 @@ export function createAttemptsRepository(db: typeof prisma = prisma): AttemptsRe
           exam: { select: { title: true } },
           sections: {
             orderBy: { order_no: 'asc' },
-            select: {
-              order_no: true,
-              title: true,
-              section_type: true,
-              image_path: true,
-              instruction: true,
-              content: true,
-              config: true,
-              groups: {
-                orderBy: { order_no: 'asc' },
-                select: {
-                  order_no: true,
-                  question_type: true,
-                  questions: { orderBy: { order_no: 'asc' }, select: { order_no: true, question_type: true, content: true } },
-                },
-              },
-            },
+            select: wsSectionContent,
           },
         },
       });
@@ -302,6 +305,13 @@ export function createAttemptsRepository(db: typeof prisma = prisma): AttemptsRe
       const [row] = await db.$queryRaw<Array<{ id: string }>>`
         SELECT id FROM public.exam_sections WHERE exam_skill_id = ${attempt.examSkillId}::uuid AND order_no = ${partIndex + 1}`;
       return row?.id ?? null;
+    },
+
+    getSpeakingPart(examSkillId, orderNo) {
+      return db.exam_sections.findFirst({
+        where: { exam_skill_id: examSkillId, order_no: orderNo },
+        select: { id: true, ...wsSectionContent },
+      });
     },
 
     async listRecordings(skillAttemptId) {

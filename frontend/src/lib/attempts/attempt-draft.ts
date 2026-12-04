@@ -54,7 +54,7 @@ const SPEAKING_PHASES = [
 /** Tiến độ Speaking hợp lệ, hoặc undefined nếu sai dạng (bỏ riêng phần này, không bỏ cả draft). */
 function cleanSpeaking(value: unknown): SpeakingProgress | undefined {
   if (!isObject(value)) return undefined;
-  const { attemptId, stepId, index, phase, answered } = value;
+  const { attemptId, stepId, index, phase, answered, examSkillId } = value;
   if (typeof attemptId !== "string" || !attemptId || attemptId.length > 100)
     return undefined;
   if (typeof stepId !== "string" || stepId.length > 100) return undefined;
@@ -74,6 +74,9 @@ function cleanSpeaking(value: unknown): SpeakingProgress | undefined {
     index: index as number,
     phase: phase as SpeakingProgress["phase"],
     answered: answered as string[],
+    ...(typeof examSkillId === "string" && examSkillId && examSkillId.length <= 100
+      ? { examSkillId }
+      : {}),
     ...(typeof serverAttemptId === "string" &&
     serverAttemptId &&
     serverAttemptId.length <= 100
@@ -85,11 +88,14 @@ function cleanSpeaking(value: unknown): SpeakingProgress | undefined {
 /** Tiến độ Writing hợp lệ, hoặc undefined nếu sai dạng. */
 function cleanWriting(value: unknown): WritingProgress | undefined {
   if (!isObject(value)) return undefined;
-  const { attemptId, serverAttemptId } = value;
+  const { attemptId, serverAttemptId, examSkillId } = value;
   if (typeof attemptId !== "string" || !attemptId || attemptId.length > 100)
     return undefined;
   return {
     attemptId,
+    ...(typeof examSkillId === "string" && examSkillId && examSkillId.length <= 100
+      ? { examSkillId }
+      : {}),
     ...(typeof serverAttemptId === "string" &&
     serverAttemptId &&
     serverAttemptId.length <= 100

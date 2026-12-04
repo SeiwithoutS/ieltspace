@@ -1,5 +1,6 @@
 import PageLink from '../navigation/PageLink';
 import { useStudyResults, skillNames, type StudyResult } from '../../lib/learner/study-overview';
+import { describeWsRow } from '../../lib/learner/ws-history';
 import './learner-study.css';
 
 const shortDate = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeZone: 'Asia/Ho_Chi_Minh' });
@@ -10,7 +11,7 @@ const scopes: Record<StudyResult['scope'], string> = {
 
 /** Khối "Bài làm gần đây" ở trang chủ Người học; danh sách đầy đủ ở trang Lịch sử luyện tập. */
 export default function StudyResults() {
-  const { items, loading, error, retry } = useStudyResults({ kind: 'all', limit: 4 });
+  const { items, loading, error, retry } = useStudyResults({ kind: 'recent', limit: 4 });
 
   return <section id="gan-day" aria-label="Bài làm gần đây" className="mx-auto max-w-[1200px] px-6 pt-9">
     <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -22,20 +23,29 @@ export default function StudyResults() {
         {items.map(item => {
           const score = item.band !== null ? `Band ${item.band.toFixed(1)}` : item.accuracy !== null
             ? `${accuracyFormat.format(item.accuracy)}% đúng` : 'Chưa có điểm';
-          return <li key={item.id} className="learner-study-result">
-            <div className="learner-study-result-info">
-              <div className="learner-study-result-tags">
-                <span className="learner-study-badge" data-skill={item.skill}>{skillNames[item.skill]}</span>
-                <span>{scopes[item.scope]}</span>
-                {item.form && <span>{item.form === 'GENERAL' ? 'General Training' : 'Academic'}</span>}
+          const writingOrSpeaking = item.skill === 'WRITING' || item.skill === 'SPEAKING';
+          const published = writingOrSpeaking && describeWsRow(item).outcome === 'published';
+          const page = writingOrSpeaking ? (published ? 'ResultWS' : 'StudentAttemptDone') : 'ResultLR';
+          const query = new URLSearchParams({ attempt: item.id });
+          if (page === 'StudentAttemptDone') query.set('skill', item.skill.toLowerCase());
+
+          return <li key={item.id}>
+            <PageLink page={page} query={query.toString()} className="learner-study-result h-full box-border text-inherit no-underline"
+              aria-label={`${page === 'StudentAttemptDone' ? 'Mở bài đã lưu' : 'Xem kết quả'} · ${item.title}`}>
+              <div className="learner-study-result-info">
+                <div className="learner-study-result-tags">
+                  <span className="learner-study-badge" data-skill={item.skill}>{skillNames[item.skill]}</span>
+                  <span>{scopes[item.scope]}</span>
+                  {item.form && <span>{item.form === 'GENERAL' ? 'General Training' : 'Academic'}</span>}
+                </div>
+                <strong className="learner-study-result-title">{item.title}</strong>
+                <time dateTime={item.completedAt}>{shortDate.format(new Date(item.completedAt))}</time>
               </div>
-              <strong className="learner-study-result-title">{item.title}</strong>
-              <time dateTime={item.completedAt}>{shortDate.format(new Date(item.completedAt))}</time>
-            </div>
-            <div className="learner-study-result-score" data-pending={item.band === null && item.accuracy === null}>
-              <strong>{score}</strong>
-              {item.accuracy !== null && item.correct !== null && item.total !== null && <span>{item.correct}/{item.total} câu</span>}
-            </div>
+              <div className="learner-study-result-score" data-pending={item.band === null && item.accuracy === null}>
+                <strong>{score}</strong>
+                {item.accuracy !== null && item.correct !== null && item.total !== null && <span>{item.correct}/{item.total} câu</span>}
+              </div>
+            </PageLink>
           </li>;
         })}
       </ul>}

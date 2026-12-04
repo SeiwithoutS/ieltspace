@@ -1,5 +1,7 @@
 # Chạy cấu trúc CSDL IELTSpace
 
+Chạy [29_exam_import_receipts.sql](29_exam_import_receipts.sql) trước khi triển khai luồng nhập XLSX đề thi nguyên tử. Migration bổ sung `import_batches.exam_receipt` để lưu kết quả, xác định lần gửi lặp và hoàn tác đúng phiên nhập. Cần bảng `import_batches` đã có đích Test, kỹ năng và form.
+
 Phần mục tiêu và Flashcard dùng [14_learner_study_history.sql](14_learner_study_history.sql) sau khi bảng người học và từ vựng đã có. Tệp tăng dần này lưu metadata của phiên và thêm chỉ mục lịch sử.
 
 Sau migration 14, chạy [15_learner_activity.sql](15_learner_activity.sql) để thêm chỉ mục theo ngày học và bổ sung mỗi phiên Flashcard đủ điều kiện đã lưu thành một hoạt động, kể cả khi chạy lại.

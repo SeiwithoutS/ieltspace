@@ -114,6 +114,40 @@ export async function deleteExamTree(
   });
 }
 
+export async function addTestInTx(
+  tx: Prisma.TransactionClient,
+  examSetId: string,
+  title?: string,
+  actorId?: string | null
+) {
+  await lockExamSet(tx, examSetId);
+
+  const maxOrderRes: Array<{ max_order: number | null }> = await tx.$queryRaw`
+    SELECT max(order_no)::int as max_order FROM public.exams WHERE exam_set_id = ${examSetId}::uuid
+  `;
+  const nextOrder = (maxOrderRes[0]?.max_order ?? 0) + 1;
+  const testTitle = title?.trim() || `Test ${nextOrder}`;
+
+  const created = await tx.exams.create({
+    data: {
+      exam_set_id: examSetId,
+      order_no: nextOrder,
+      title: testTitle,
+      created_by: actorId ?? null,
+    },
+  });
+
+  await writeAudit(tx, {
+    actorId,
+    action: 'EXAM_CREATE',
+    entityType: 'EXAM',
+    entityId: created.id,
+    changeData: created,
+  });
+
+  return created;
+}
+
 export async function addTest(
   examSetId: string,
   title?: string,
@@ -121,31 +155,7 @@ export async function addTest(
 ): Promise<ExamSetAdminDto> {
   const tryCreate = async () => {
     return prisma.$transaction(async (tx) => {
-      await lockExamSet(tx, examSetId);
-
-      const maxOrderRes: Array<{ max_order: number | null }> = await tx.$queryRaw`
-        SELECT max(order_no)::int as max_order FROM public.exams WHERE exam_set_id = ${examSetId}::uuid
-      `;
-      const nextOrder = (maxOrderRes[0]?.max_order ?? 0) + 1;
-      const testTitle = title?.trim() || `Test ${nextOrder}`;
-
-      const created = await tx.exams.create({
-        data: {
-          exam_set_id: examSetId,
-          order_no: nextOrder,
-          title: testTitle,
-          created_by: actorId ?? null,
-        },
-      });
-
-      await writeAudit(tx, {
-        actorId,
-        action: 'EXAM_CREATE',
-        entityType: 'EXAM',
-        entityId: created.id,
-        changeData: created,
-      });
-
+      await addTestInTx(tx, examSetId, title, actorId);
       return loadExamSetAdmin(tx, examSetId);
     });
   };
@@ -161,51 +171,52 @@ export async function addTest(
   }
 }
 
+export async function deleteTestInTx(tx: Prisma.TransactionClient, examId: string, actorId?: string | null) {
+  const exam = await tx.exams.findUnique({
+    where: { id: examId },
+    include: {
+      skills: true,
+      _count: {
+        select: { attempts: true },
+      },
+    },
+  });
+
+  if (!exam) {
+    throw new HttpError(404, 'EXAM_NOT_FOUND', 'Không tìm thấy đề thi.');
+  }
+
+  const examSetId = exam.exam_set_id;
+  await lockExamSet(tx, examSetId);
+
+  // QB-08: Test chưa từng đăng và không có attempts
+  const everPublished = exam.skills.some((s) => s.published_at !== null);
+  const attemptCount = exam._count.attempts;
+
+  if (everPublished || attemptCount > 0) {
+    throw new HttpError(
+      409,
+      'EXAM_NOT_DELETABLE',
+      `${exam.title} đã đăng nên không xóa được, để giữ bài làm của người học. Hãy ẩn từng kỹ năng nếu không muốn người học thấy.`
+    );
+  }
+
+  await deleteExamTree(tx, [examId]);
+
+  await writeAudit(tx, {
+    actorId,
+    action: 'EXAM_DELETE',
+    entityType: 'EXAM',
+    entityId: examId,
+    changeData: { id: examId, title: exam.title, exam_set_id: examSetId },
+  });
+
+  return loadExamSetAdmin(tx, examSetId);
+}
+
 export async function deleteTest(
   examId: string,
   actorId?: string | null
 ): Promise<ExamSetAdminDto> {
-  return prisma.$transaction(async (tx) => {
-    const exam = await tx.exams.findUnique({
-      where: { id: examId },
-      include: {
-        skills: true,
-        _count: {
-          select: { attempts: true },
-        },
-      },
-    });
-
-    if (!exam) {
-      throw new HttpError(404, 'EXAM_NOT_FOUND', 'Không tìm thấy đề thi.');
-    }
-
-    const examSetId = exam.exam_set_id;
-    await lockExamSet(tx, examSetId);
-
-    // QB-08: Test chưa từng đăng và không có attempts
-    const everPublished = exam.skills.some((s) => s.published_at !== null);
-    const attemptCount = exam._count.attempts;
-
-    if (everPublished || attemptCount > 0) {
-      throw new HttpError(
-        409,
-        'EXAM_NOT_DELETABLE',
-        `${exam.title} đã đăng nên không xóa được, để giữ bài làm của người học. Hãy ẩn từng kỹ năng nếu không muốn người học thấy.`
-      );
-    }
-
-    await deleteExamTree(tx, [examId]);
-
-    await writeAudit(tx, {
-      actorId,
-      action: 'EXAM_DELETE',
-      entityType: 'EXAM',
-      entityId: examId,
-      changeData: { id: examId, title: exam.title, exam_set_id: examSetId },
-    });
-
-    return loadExamSetAdmin(tx, examSetId);
-  });
+  return prisma.$transaction(tx => deleteTestInTx(tx, examId, actorId));
 }
-

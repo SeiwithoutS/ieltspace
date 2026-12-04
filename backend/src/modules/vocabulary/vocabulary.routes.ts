@@ -432,6 +432,15 @@ export function createVocabularyLibraryRouter(prisma: PrismaClient) {
     });
     res.json(patch);
   }));
+  router.get("/recent", asyncHandler(async (_req,res) => {
+    const items = await prisma.$queryRaw`select s.id as "setId", d.content->'publishedSet'->>'title' as "setTitle",
+        v.definitions->0 as word
+      from public.vocabulary_sets s join public.vocabulary_set_drafts d on d.set_id=s.id
+      join public.vocabulary_set_items i on i.set_id=s.id join public.vocabularies v on v.id=i.vocabulary_id
+      where s.status='PUBLISHED' and d.content ? 'publishedSet'
+      order by v.created_at desc, s.id, i.order_no limit 3`;
+    res.set("Cache-Control","no-store").json({items});
+  }));
   router.get("/", asyncHandler(async (_req,res) => {
     const sets = await prisma.$queryRaw`select s.id, d.content->'publishedSet'->>'title' as title,
         d.content->'publishedSet'->>'cover' as cover, jsonb_agg(v.definitions->0 order by i.order_no) as words

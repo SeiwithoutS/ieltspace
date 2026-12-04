@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 
 const pgModule = process.env.SAMPLE_TEST_PGLITE_MODULE;
 
-test('Study goals, Flashcard sessions and check-ins persist with independent progress and streaks', { skip: !pgModule }, async () => {
+test('Study goals, Flashcard sessions and check-ins persist with independent progress and streaks', { skip: !pgModule }, async t => {
   Object.assign(process.env, {
     NODE_ENV: 'test', FRONTEND_ORIGIN: 'http://localhost:3000', AUTH_EMAIL_REDIRECT_URL: 'http://localhost:3000/login',
     SUPABASE_URL: 'https://example.supabase.co', SUPABASE_PUBLISHABLE_KEY: 'test-key',
@@ -21,7 +21,7 @@ test('Study goals, Flashcard sessions and check-ins persist with independent pro
   const db = new PGlite();
   try {
     const baseline = await readFile(new URL('../../docs/csdl/01_tao_cau_truc_moi.sql', import.meta.url), 'utf8');
-    const tables = ['study_goals', 'flashcard_sessions', 'flashcard_session_items', 'system_settings', 'learning_activities'];
+    const tables = ['study_goals', 'vocabulary_set_items', 'flashcard_sessions', 'flashcard_session_items', 'system_settings', 'learning_activities'];
     const definitions = tables.map(name => baseline.match(new RegExp(`create table public\\.${name} \\([\\s\\S]*?\\r?\\n\\);`, 'i'))?.[0]);
     assert.ok(definitions.every(Boolean));
     await db.exec(`CREATE ROLE anon; CREATE ROLE authenticated;
@@ -291,6 +291,45 @@ test('Study goals, Flashcard sessions and check-ins persist with independent pro
     assert.equal((await call('/dashboard')).body.latestBands.WRITING.band, 7.5);
     assert.ok((await call('/results', 'get', {}, learner, { kind: 'band', skill: 'WRITING' })).body.items
       .some(row => row.id === partialWriting && row.band === 8.5));
+
+    await t.test('Flashcard only saves and counts words in the selected set', async () => {
+      const setLearner = randomUUID(), selectedSet = randomUUID(), otherSet = randomUUID();
+      const outsideWord = randomUUID();
+      await db.query('INSERT INTO public.users(id) VALUES ($1)', [setLearner]);
+      await db.query('INSERT INTO public.vocabularies(id) VALUES ($1)', [outsideWord]);
+      await db.query("INSERT INTO public.vocabulary_sets(id,name) VALUES ($1,'Bộ đã chọn'),($2,'Bộ khác')", [selectedSet, otherSet]);
+      await db.query(`INSERT INTO public.vocabulary_set_items(set_id,vocabulary_id,order_no)
+        VALUES ($1,$2,1),($1,$3,2),($4,$5,1)`, [selectedSet, word1, word2, otherSet, outsideWord]);
+
+      const selected = { ...result, id: randomUUID(), ownerId: setLearner, finishedAt: Date.now(), reason: 'completed',
+        source: { type: 'SET', setId: selectedSet }, cardIds: [word1, word2],
+        reviews: [{ wordId: word1, remembered: true }, { wordId: word2, remembered: true }] };
+      const mixed = { ...selected, cardIds: [word1, outsideWord],
+        reviews: [{ wordId: word1, remembered: true }, { wordId: outsideWord, remembered: true }] };
+      const unreviewed = { ...mixed, id: randomUUID(), reason: 'stopped', reviews: [mixed.reviews[0]] };
+      for (const invalid of [mixed, unreviewed]) {
+        await assert.rejects(call('/flashcards', 'post', invalid, setLearner), { statusCode: 400, code: 'UNKNOWN_FLASHCARD' });
+      }
+      const [counts] = (await db.query(`SELECT
+        (SELECT count(*)::int FROM public.flashcard_sessions WHERE user_id=$1) AS sessions,
+        (SELECT count(*)::int FROM public.flashcard_session_items WHERE session_id IN ($2,$3)) AS items,
+        (SELECT count(*)::int FROM public.learning_activities WHERE user_id=$1) AS activities`,
+      [setLearner, mixed.id, unreviewed.id])).rows;
+      assert.deepEqual(counts, { sessions: 0, items: 0, activities: 0 });
+      assert.equal((await call('/progress', 'get', {}, setLearner)).body.todaySessions, 0);
+      assert.equal((await call('/dashboard', 'get', {}, setLearner)).body.flashcards, 0);
+
+      // A corrected retry with the same ID can still save exactly one session and count once.
+      assert.equal((await call('/flashcards', 'post', selected, setLearner)).code, 201);
+      assert.equal((await call('/flashcards', 'post', selected, setLearner)).code, 200);
+      const setProgress = (await call('/progress', 'get', {}, setLearner)).body;
+      assert.equal(setProgress.todaySessions, 1);
+      assert.deepEqual(setProgress.flashcards, { sessions: 1, reviewedWords: 2, forgottenWords: 0 });
+      assert.equal((await call('/dashboard', 'get', {}, setLearner)).body.flashcards, 1);
+      const setHistory = (await call('/flashcards', 'get', {}, setLearner)).body;
+      assert.deepEqual(setHistory.items.map(item => item.id), [selected.id]);
+      assert.deepEqual(setHistory.items[0].reviews, selected.reviews);
+    });
   } finally {
     await db.close();
   }

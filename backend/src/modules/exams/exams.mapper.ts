@@ -167,11 +167,10 @@ export function toExamSetPublicDto(
     id: string;
     name: string;
     cover_url: string | null;
-    exams: Array<{ id: string; _count?: { attempts?: number } }>;
-  }>,
-  attemptCountMap?: Map<string, number>
+    exams: Array<{ _count: { attempts: number } }>;
+  }>
 ): ExamSetPublicDto {
-  const adminDto = toExamSetAdminDto(set, attemptCountMap);
+  const adminDto = toExamSetAdminDto(set);
 
   // Chỉ lấy các Test có ít nhất một ô PUBLISHED
   const publicTests: ExamSetPublicDto['tests'] = [];
@@ -212,7 +211,7 @@ export function toExamSetPublicDto(
   const related = relatedSets.map((r) => {
     let relAttempts = 0;
     for (const e of r.exams) {
-      relAttempts += attemptCountMap?.get(e.id) ?? e._count?.attempts ?? 0;
+      relAttempts += e._count.attempts;
     }
     return {
       id: r.id,

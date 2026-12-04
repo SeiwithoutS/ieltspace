@@ -57,7 +57,7 @@ export function draftKey(
 
 function parseKey(
   key: string,
-): { userId: string; page: string; examId: string } | null {
+): { userId: string; page: string; examId: string; scope?: string } | null {
   try {
     const value: unknown = JSON.parse(key);
     if (
@@ -71,6 +71,7 @@ function parseKey(
         userId: typeof value[1] === "string" ? value[1] : "",
         page: value[2],
         examId: typeof value[3] === "string" ? value[3] : "",
+        scope: typeof value[4] === "string" ? value[4] : undefined,
       };
   } catch {
     // Khóa không phải của draft: bỏ qua.
@@ -79,7 +80,7 @@ function parseKey(
 }
 
 function draftKeys(storage: Store | null) {
-  const found: { key: string; userId: string; page: string; examId: string }[] =
+  const found: ({ key: string } & NonNullable<ReturnType<typeof parseKey>>)[] =
     [];
   if (!storage) return found;
   for (let i = 0; i < storage.length; i++) {
@@ -198,8 +199,26 @@ export function findInProgressDraft(
   return loadDraft(draftKey(userId, page, examId), now, stores).draft;
 }
 
-export function inProgressId(page: string, examId: string): string {
-  return page + "\u0001" + examId;
+export function inProgressId(page: string, examId: string, skillId?: string): string {
+  return skillId ? [page, examId, skillId].join("\u0001") : page + "\u0001" + examId;
+}
+
+/** Chỉ chuyển nháp Writing cũ sau khi bên gọi xác nhận phiên bản của lượt. */
+export function moveLegacyWritingDraft(
+  userId: string, examId: string, skillId: string, clientAttemptId: string,
+  stores: DraftStores = defaultStores(), now = Date.now(),
+): void {
+  const oldKey = draftKey(userId, WRITING_PAGE, examId);
+  const newKey = draftKey(userId, WRITING_PAGE, examId, skillId);
+  const old = loadDraft(oldKey, now, stores).draft;
+  if (old?.state?.writing?.attemptId !== clientAttemptId || loadDraft(newKey, now, stores).draft) return;
+  try {
+    if (!stores.local) return;
+    stores.local.setItem(newKey, JSON.stringify(old));
+    clearAttemptDraft(userId, WRITING_PAGE, examId, stores);
+  } catch {
+    // Nếu không ghi được, giữ nháp cũ để mở lại từ trang chủ.
+  }
 }
 
 /**
@@ -234,16 +253,16 @@ export function speakingTimedOut(draft: AttemptDraft, now: number): boolean {
 
 /**
  * Mọi bài làm dở của người dùng, đọc storage một lượt (cho danh sách nhiều
- * hàng). Khóa là `inProgressId(page, examId)`; `timedOut` chỉ có nghĩa với
- * Speaking đã hết giờ nhưng chưa được lưu/hủy. Không xóa gì; chỉ chuyển draft
+ * hàng). Khóa Writing gồm mã phiên bản nếu có; `timedOut` áp dụng cho W/S
+ * đã hết giờ nhưng chưa được lưu/hủy. Không xóa gì; chỉ chuyển draft
  * cũ từ sessionStorage sang localStorage.
  */
 export function listInProgressInfo(
   userId: string | null | undefined,
   now: number = Date.now(),
   stores: DraftStores = defaultStores(),
-): Map<string, { timedOut: boolean }> {
-  const found = new Map<string, { timedOut: boolean }>();
+) {
+  const found = new Map<string, { page: string; examId: string; skillId?: string; startedAt: number; timedOut: boolean }>();
   if (!userId) return found;
   try {
     for (const item of draftKeys(stores.session))
@@ -251,9 +270,14 @@ export function listInProgressInfo(
     for (const item of draftKeys(stores.local)) {
       if (item.userId !== userId || !item.examId) continue;
       const draft = parseAttemptDraft(stores.local?.getItem(item.key) ?? null);
+      const skillId = item.page === WRITING_PAGE ? item.scope : undefined;
       // Draft đã Hoàn thành/Lưu (chờ chốt ở trang xác nhận) không phải bài làm dở để tiếp tục.
       if (draft && !draft.finished && isFresh(draft, now))
-        found.set(inProgressId(item.page, item.examId), {
+        found.set(inProgressId(item.page, item.examId, skillId), {
+          page: item.page,
+          examId: item.examId,
+          skillId,
+          startedAt: speakingEpoch(draft) ?? now,
           timedOut:
             (item.page === SPEAKING_PAGE || item.page === WRITING_PAGE) &&
             speakingTimedOut(draft, now),
@@ -265,7 +289,7 @@ export function listInProgressInfo(
   return found;
 }
 
-/** Như `listInProgressInfo` nhưng chỉ lấy tập khóa (dùng `inProgressId(page, examId)` để tra). */
+/** Như `listInProgressInfo` nhưng chỉ lấy tập khóa để tra bằng `inProgressId`. */
 export function listInProgress(
   userId: string | null | undefined,
   now: number = Date.now(),
@@ -276,15 +300,16 @@ export function listInProgress(
 
 /**
  * Xóa mọi draft (localStorage và sessionStorage cũ, kể cả bản `finished`) của một lượt
- * theo người dùng + trang + đề. Idempotent; không đụng bản ghi âm.
+ * theo người dùng + trang + đề + phiên bản nếu có. Idempotent; không đụng bản ghi âm.
  */
 export function clearAttemptDraft(
   userId: string | null | undefined,
   page: string,
   examId: string | null | undefined,
   stores: DraftStores = defaultStores(),
+  scope?: string,
 ): void {
-  const key = draftKey(userId, page, examId);
+  const key = draftKey(userId, page, examId, scope);
   for (const storage of [stores.local, stores.session]) {
     try {
       storage?.removeItem(key);

@@ -31,6 +31,8 @@ import { UploadQueue, defaultBackoff, type UploadSummary } from "./upload-queue"
 export interface AttemptSyncInit {
   userId: string | undefined;
   examId: string | null;
+  /** Phiên bản đề đã tải. Giữ lại cả khi tác vụ chạy ngoài trang làm bài. */
+  examSkillId?: string;
   clientAttemptId: string;
   mode: "real" | "practice";
   limitMinutes: number;
@@ -51,15 +53,17 @@ const skillIdCache = new Map<string, string>();
 export async function resolveSkillId(
   examId: string | null,
   skill: "SPEAKING" | "WRITING" | "LISTENING" | "READING" = "SPEAKING",
+  selectedSkillId?: string | null,
 ): Promise<string | undefined> {
   if (!examId) return undefined;
-  const fromQuery = new URLSearchParams(location.hash.split("?")[1]).get("skillId");
+  const fromQuery = selectedSkillId === undefined
+    ? new URLSearchParams(location.hash.split("?")[1]).get("skillId") : selectedSkillId;
   if (fromQuery) return fromQuery;
   const cacheKey = skill + ":" + examId;
   const cached = skillIdCache.get(cacheKey);
   if (cached) return cached;
   const items = await getPracticeItems(skill);
-  // Một đề Writing có thể có cả bản Academic và General (nhiều ô kỹ năng): lấy ô đầu tiên của danh mục.
+  // Chỉ link cũ không truyền mã phiên bản mới dùng ô đầu tiên của danh mục.
   for (const item of items)
     if (!skillIdCache.has(skill + ":" + item.examId))
       skillIdCache.set(skill + ":" + item.examId, item.examSkillId);
@@ -98,16 +102,20 @@ export function speakingDtoToState(dto: SpeakingExamDto): SpeakingEditorState {
     items: items as unknown as SpeakingEditorState["items"],
   };
 }
-/** Lấy đề Speaking từ máy chủ; lỗi hoặc quá `timeoutMs` thì trả null để dùng dữ liệu mẫu. */
+/** Khôi phục theo phiên bản của lượt đã tạo, kể cả khi đề đã được thay thế. */
 export async function loadSpeakingTest(
   examId: string | null,
+  examSkillId?: string,
+  serverAttemptId?: string,
   timeoutMs = 5000,
-): Promise<SpeakingEditorState | null> {
+): Promise<{ test: SpeakingEditorState; examSkillId: string } | null> {
   const job = (async () => {
-    const skillId = await resolveSpeakingSkillId(examId);
+    const skillId = (serverAttemptId ? (await getSkillAttempt(serverAttemptId)).examSkillId : undefined)
+      ?? examSkillId ?? await resolveSpeakingSkillId(examId);
     if (!skillId) return null;
-    const dto = await getSpeakingExam(skillId);
-    return dto.parts?.length ? speakingDtoToState(dto) : null;
+    const dto = await getSpeakingExam(skillId, serverAttemptId);
+    return dto.examSkillId === skillId && dto.parts?.length
+      ? { test: speakingDtoToState(dto), examSkillId: skillId } : null;
   })().catch(() => null);
   return Promise.race([
     job,
@@ -115,16 +123,20 @@ export async function loadSpeakingTest(
   ]);
 }
 
-/** Lấy đề Writing từ máy chủ; lỗi hoặc quá `timeoutMs` thì trả null để dùng dữ liệu mẫu. */
+/** Tải đúng phiên bản đã chọn, hoặc phiên bản của lượt Writing cũ trên máy chủ. */
 export async function loadWritingTest(
   examId: string | null,
+  examSkillId?: string,
+  legacyServerId?: string,
   timeoutMs = 5000,
 ): Promise<WritingExamDto | null> {
   const job = (async () => {
-    const skillId = await resolveSkillId(examId, "WRITING");
+    const skillId = examSkillId ?? (legacyServerId
+      ? (await getSkillAttempt(legacyServerId)).examSkillId
+      : await resolveSkillId(examId, "WRITING", null));
     if (!skillId) return null;
     const dto = await getWritingExam(skillId);
-    return dto.tasks?.length ? dto : null;
+    return dto.examSkillId === skillId && dto.tasks?.length ? dto : null;
   })().catch(() => null);
   return Promise.race([
     job,
@@ -211,9 +223,8 @@ export class AttemptSync {
     this.creating = (async () => {
       try {
         const writing = this.init.skill === "WRITING";
-        const skillId = await resolveSkillId(
-          this.init.examId,
-          writing ? "WRITING" : "SPEAKING",
+        const skillId = this.init.examSkillId ?? await resolveSkillId(
+          this.init.examId, writing ? "WRITING" : "SPEAKING", null,
         );
         if (!skillId)
           throw new Error(
@@ -288,7 +299,8 @@ export class AttemptSync {
       const detail = await getSkillAttempt(this.serverId);
       for (const rec of detail.recordings ?? [])
         if (rec.status === "UPLOADED")
-          this.queue.markDone(rec.questionId, rec.partIndex, versions[rec.questionId]);
+          this.queue.markDone(rec.questionId, rec.partIndex, versions[rec.questionId],
+            detail.mode === "PRACTICE" ? { revision: rec.revision } : undefined);
       return detail;
     } catch (e) {
       // Máy chủ không còn lượt này: tạo lại (cùng clientAttemptId).

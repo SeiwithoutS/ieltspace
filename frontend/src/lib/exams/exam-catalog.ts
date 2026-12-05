@@ -10,6 +10,7 @@ export type CatalogForm = 'ACADEMIC' | 'GENERAL';
 export type CatalogSet = {
   id: string;
   name: string;
+  description?: string | null;
   coverUrl: string | null;
   category: { id: string; name: string; orderNo: number };
   publishedAt: string;
@@ -162,6 +163,9 @@ export type LatestTest = {
   examId: string;
   examSkillId: string;
   skill: PracticeSkill;
+  examTitle: string;
+  setName: string;
+  form: CatalogForm | null;
   title: string;
   attemptCount: number;
   questionCount: number;
@@ -191,6 +195,9 @@ export function latestTests(items: PracticeItem[], limit = 6, exclude: Set<strin
         examId: it.examId,
         examSkillId: it.examSkillId,
         skill: it.skill,
+        examTitle: it.examTitle,
+        setName: it.setName,
+        form: it.form,
         title: testTitle(it),
         attemptCount: it.attemptCount,
         questionCount: it.questionCount ?? 0,

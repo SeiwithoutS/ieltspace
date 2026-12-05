@@ -113,11 +113,11 @@ export default function WsImportDialog({ open, skill, set, onClose, onImported }
   }
 
   async function save() {
-    if (!parsed || busy) return;
+    if (!parsed || !file || busy) return;
     setBusy("save");
     setError("");
     try {
-      const done = await applyWsImport(set, parsed);
+      const done = await applyWsImport(set, parsed, file.name);
       setResult(done);
       onImported(done);
     } catch (failure: unknown) {
@@ -189,7 +189,7 @@ export default function WsImportDialog({ open, skill, set, onClose, onImported }
         {result && (
           <div role="status" className="grid gap-1">
             <p><strong>Đã nhập {result.skillName} vào {result.testName}.</strong></p>
-            <p>{MODE_TEXT[result.mode]}{result.createdTest ? ". Test này vừa được tạo mới" : ""}. Mở editor để xem lại và tải ảnh (nếu có). Bấm Hoàn tác trong thông báo nếu cần.</p>
+            <p>{result.replayed ? "Tệp này đã được nhập" : MODE_TEXT[result.mode] + (result.createdTest ? ". Test này vừa được tạo mới" : "")}. Mở editor để xem lại và tải ảnh (nếu có).{result.undo && " Bấm Hoàn tác trong thông báo nếu cần."}</p>
           </div>
         )}
 

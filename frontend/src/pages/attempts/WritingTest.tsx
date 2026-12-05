@@ -79,38 +79,43 @@ function dtoToView(dto: WritingExamDto): WritingView {
   return { setTitle: dto.title, tasks: view.tasks };
 }
 
-/** Lấy đề từ máy chủ; lỗi hoặc chưa có backend thì dùng đề mẫu như trước (bài chỉ làm cục bộ). */
+/** Link đề thật chỉ mở nội dung của đúng phiên bản; link demo dùng đề mẫu. */
 export default function WritingTest(props: ScreenProps) {
   const [loaded, setLoaded] = React.useState<{
     view: WritingView;
     offlineSample: boolean;
+    skillId?: string;
   } | null>(null);
+  const [failed, setFailed] = React.useState(false);
+  const [retry, setRetry] = React.useState(0);
+  const writing = props.initialState?.writing;
+
   React.useEffect(() => {
     let live = true;
-    const examId = new URLSearchParams(location.hash.split("?")[1]).get("examId");
-    void loadWritingTest(examId).then((dto) => {
+    void loadWritingTest(props.examId ?? null, props.examSkillId ?? writing?.examSkillId, writing?.serverAttemptId).then((dto) => {
       if (!live) return;
-      setLoaded(
-        dto
-          ? { view: dtoToView(dto), offlineSample: false }
-          : { view: sampleView(), offlineSample: true },
-      );
+      if (dto) setLoaded({ view: dtoToView(dto), offlineSample: false, skillId: dto.examSkillId });
+      else if (props.examId || props.examSkillId) setFailed(true);
+      else setLoaded({ view: sampleView(), offlineSample: true });
     });
     return () => {
       live = false;
     };
-  }, []);
+  }, [props.examId, props.examSkillId, retry, writing?.examSkillId, writing?.serverAttemptId]);
   if (!loaded)
     return (
       <div
-        role="status"
+        role={failed ? "alert" : "status"}
         className="attempt-sans [padding:40px_32px] text-center [color:var(--attempt-text-706473)]"
       >
-        {"Đang tải đề…"}
+        {failed ? <>Chưa tải được đề Writing. <button type="button" className="underline" onClick={() => {
+          setFailed(false);
+          setRetry(value => value + 1);
+        }}>Thử lại</button></> : "Đang tải đề…"}
       </div>
     );
   return (
-    <WritingRun {...props} exam={loaded.view} offlineSample={loaded.offlineSample} />
+    <WritingRun {...props} examSkillId={loaded.skillId} exam={loaded.view} offlineSample={loaded.offlineSample} />
   );
 }
 
@@ -120,11 +125,12 @@ class WritingRun extends React.Component<RunProps, AttemptState> {
   /** Mã lượt do client đặt: khôi phục bài thì lấy lại từ nháp để tạo lượt idempotent. */
   attemptId = this.props.initialState?.writing?.attemptId ?? newAttemptId();
   userId = getAuthUser()?.id;
-  examId = new URLSearchParams(location.hash.split("?")[1]).get("examId");
+  examId = this.props.examId ?? null;
   // Đồng bộ với máy chủ: tạo lượt, tự lưu từng Task, chốt khi Hoàn thành. Lỗi mạng không chặn bài.
   sync = getAttemptSync({
     userId: this.userId,
     examId: this.examId,
+    examSkillId: this.props.examSkillId,
     clientAttemptId: this.attemptId,
     mode: this.props.cheDo === "practice" ? "practice" : "real",
     limitMinutes: this.props.limitMinutes ?? 0,
@@ -180,6 +186,7 @@ class WritingRun extends React.Component<RunProps, AttemptState> {
         ...this.state,
         writing: {
           attemptId: this.attemptId,
+          ...(this.props.examSkillId ? { examSkillId: this.props.examSkillId } : {}),
           ...(saved ? { serverAttemptId: this.sync.serverId } : {}),
         },
       },

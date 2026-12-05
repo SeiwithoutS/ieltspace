@@ -72,37 +72,45 @@ const chipBase =
 const headerButton =
   "attempt-hover inline-flex items-center justify-center gap-2 [height:44px] [padding:0_20px] rounded-full [border:1.5px_solid_var(--attempt-line-d6d4d0)] box-border font-semibold [font-size:14px] no-underline whitespace-nowrap";
 
-/** Lấy đề từ máy chủ; lỗi hoặc chưa có backend thì dùng đề mẫu như trước (không chặn người học). */
 export default function SpeakingTest(props: ScreenProps) {
-  const [test, setTest] = useState<SpeakingEditorState | null>(null);
-  // Rơi về đề mẫu: bài chỉ làm cục bộ, không tạo lượt và không tải lên máy chủ.
-  const [offlineSample, setOfflineSample] = useState(false);
+  const [loaded, setLoaded] = useState<{ test: SpeakingEditorState; examSkillId?: string } | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const saved = props.initialState?.speaking;
   useEffect(() => {
     let live = true;
-    const examId = new URLSearchParams(location.hash.split("?")[1]).get("examId");
-    void loadSpeakingTest(examId).then((loaded) => {
+    if (!props.examId && !saved?.serverAttemptId) {
+      setLoaded({ test: speakingTestSample });
+      return;
+    }
+    void loadSpeakingTest(props.examId ?? null, saved?.examSkillId, saved?.serverAttemptId).then((result) => {
       if (!live) return;
-      setOfflineSample(!loaded);
-      setTest(loaded ?? speakingTestSample);
+      if (result) setLoaded(result);
+      else setFailed(true);
     });
     return () => {
       live = false;
     };
-  }, []);
-  if (!test)
+  }, [props.examId, saved?.examSkillId, saved?.serverAttemptId, retry]);
+  if (!loaded)
     return (
       <div
-        role="status"
+        role={failed ? "alert" : "status"}
         className="attempt-sans [padding:40px_32px] text-center [color:var(--attempt-text-706473)]"
       >
-        {"Đang tải đề…"}
+        {failed ? <>Chưa tải được đề Speaking. <button type="button" className="underline" onClick={() => {
+          setFailed(false);
+          setRetry(value => value + 1);
+        }}>Thử lại</button></> : "Đang tải đề…"}
       </div>
     );
-  return <SpeakingRun {...props} test={test} offlineSample={offlineSample} />;
+  return <SpeakingRun {...props} test={loaded.test} examSkillId={loaded.examSkillId} offlineSample={!loaded.examSkillId} />;
 }
 
 function SpeakingRun({
   test,
+  examId = null,
+  examSkillId,
   offlineSample = false,
   limitMinutes = 0,
   initialState,
@@ -138,7 +146,6 @@ function SpeakingRun({
   const [loading, setLoading] = useState(!!saved);
   const [attemptId] = useState(() => saved?.attemptId ?? newAttemptId());
   const userId = getAuthUser()?.id;
-  const examId = new URLSearchParams(location.hash.split("?")[1]).get("examId");
   // Bản ghi lưu qua RecordingStore: IndexedDB (bền qua đóng tab), lỗi thì giữ trong bộ nhớ.
   const [store] = useState(() =>
     createDurableRecordingStore(recordingScope(userId, examId, attemptId)),
@@ -148,6 +155,7 @@ function SpeakingRun({
     getAttemptSync({
       userId,
       examId,
+      examSkillId,
       clientAttemptId: attemptId,
       mode,
       limitMinutes,
@@ -474,6 +482,7 @@ function SpeakingRun({
           ? {
               speaking: {
                 attemptId,
+                examSkillId,
                 stepId: at?.id ?? "",
                 index: current.index,
                 phase: current.phase,

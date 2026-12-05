@@ -1,15 +1,25 @@
 import { PrismaClient } from "@prisma/client";
+import { env } from "../config.js";
 import { timingStorage } from "../middleware/server-timing.js";
 
 const shouldLogQueries = process.env.LOG_QUERIES === "1";
+const databaseUrl = new URL(env.DATABASE_URL);
+const poolWaitSeconds = 20;
 
-const basePrisma = new PrismaClient(
-  shouldLogQueries
-    ? {
-        log: [{ emit: "event", level: "query" }],
-      }
-    : undefined
-);
+// Supavisor session mode keeps a database connection for each Prisma client connection.
+if (!databaseUrl.searchParams.has("connection_limit")) {
+  databaseUrl.searchParams.set("connection_limit", "1");
+}
+if (!databaseUrl.searchParams.has("pool_timeout")) {
+  databaseUrl.searchParams.set("pool_timeout", String(poolWaitSeconds));
+}
+
+const basePrisma = new PrismaClient({
+  datasourceUrl: databaseUrl.href,
+  // Interactive transactions use a separate acquisition timeout from ordinary queries.
+  transactionOptions: { maxWait: poolWaitSeconds * 1000 },
+  ...(shouldLogQueries ? { log: [{ emit: "event", level: "query" }] } : {}),
+});
 
 if (shouldLogQueries) {
   (basePrisma as any).$on("query", (e: { query: string; duration: number }) => {

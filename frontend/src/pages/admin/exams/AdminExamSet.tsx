@@ -188,8 +188,9 @@ class AdminExamSet extends React.Component<Record<string, unknown>, State> {
     this.setState({
       apiSet: result.set,
       flash: result.testName,
-      toast: "Đã nhập " + result.skillName + " vào " + result.testName + ".",
-      undoAction: { action: "wsImport", undo: result.undo },
+      toast: result.replayed ? "Tệp này đã được nhập vào " + result.testName + "."
+        : "Đã nhập " + result.skillName + " vào " + result.testName + ".",
+      undoAction: result.undo ? { action: "wsImport", undo: result.undo } : null,
       toastLink: null,
     });
     this._t = setTimeout(() => {

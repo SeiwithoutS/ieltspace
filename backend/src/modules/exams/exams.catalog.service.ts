@@ -12,6 +12,7 @@ export type CatalogForm = 'ACADEMIC' | 'GENERAL';
 export type CatalogSetDto = {
   id: string;
   name: string;
+  description: string | null;
   coverUrl: string | null;
   category: { id: string; name: string; orderNo: number };
   publishedAt: string;
@@ -106,6 +107,7 @@ export async function listPublicSets(now: Date = new Date()): Promise<CatalogSet
     items.push({
       id: set.id,
       name: set.name,
+      description: set.description,
       coverUrl: set.cover_url,
       category: { id: set.category.id, name: set.category.name, orderNo: set.category.order_no },
       publishedAt: set.published_at.toISOString(),

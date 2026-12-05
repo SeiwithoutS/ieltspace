@@ -1,3 +1,4 @@
+import type { SampleMediaRef } from "./sample-media-types";
 import type { SampleDocumentV1 } from "./sample-types";
 
 export type PublicSampleType = SampleDocumentV1["sampleType"];
@@ -16,6 +17,11 @@ export const publicSampleTypes = Object.keys(
   sampleTypeLabels,
 ) as PublicSampleType[];
 
+export interface PublicSampleAudioClip {
+  questionNumber: number;
+  media: SampleMediaRef;
+}
+
 export interface PublicSampleCard {
   id: string;
   title: string;
@@ -24,6 +30,7 @@ export interface PublicSampleCard {
   topic: string;
   band: SampleDocumentV1["band"];
   cover: SampleDocumentV1["cover"];
+  audioClips?: PublicSampleAudioClip[];
   publishedAt: string | null;
 }
 

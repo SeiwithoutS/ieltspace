@@ -90,7 +90,7 @@ export async function readLearningProgress(db: typeof prisma, userId: string) {
 }
 
 export const historyQuery = z.object({
-  kind: z.enum(['all', 'band', 'practice']).default('all'),
+  kind: z.enum(['all', 'band', 'practice', 'recent']).default('all'),
   group: z.enum(['LR', 'WS']).optional(),
   skill: z.enum(['LISTENING', 'READING', 'WRITING', 'SPEAKING']).optional(),
   before: z.string().uuid().optional(),
@@ -293,6 +293,7 @@ export async function readLearnerResults(db: typeof prisma, userId: string, quer
     : query.group === 'WS' ? Prisma.sql`AND sk.skill IN ('WRITING','SPEAKING')` : Prisma.empty;
   const scoreFilter = query.kind === 'band' ? Prisma.sql`band IS NOT NULL`
     : query.kind === 'practice' ? Prisma.sql`accuracy IS NOT NULL`
+    : query.kind === 'recent' ? Prisma.sql`(band IS NOT NULL OR accuracy IS NOT NULL OR skill = 'SPEAKING')`
     : query.group ? Prisma.sql`true` : Prisma.sql`(band IS NOT NULL OR accuracy IS NOT NULL)`;
   const rows = await db.$queryRaw<HistoryRow[]>`WITH results AS (
       SELECT sa.id, concat_ws(' · ',es.name,e.title) AS title,sa.completed_at,sk.skill,sk.form,a.attempt_type AS scope,

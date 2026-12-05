@@ -28,7 +28,7 @@ function fakeRepo() {
   const view = (r) => ({ ...r, partIndex: sections.indexOf(r.sectionId) });
   return {
     s,
-    async findPublishedSkill(id, kind) {
+    async findSkill(id, kind) {
       if (id === WSKILL && kind === 'WRITING') {
         return { id: WSKILL, skill: 'WRITING', form: 'ACADEMIC', examId: 'exam-w', examTitle: 'Đề viết', durationMinutes: 60, sections: [
           { order_no: 1, title: 'Task 1', section_type: 'TASK', content: { prompt: 'Describe the chart', essayType: 'LINE_GRAPH' }, config: { minWords: 150 }, image_path: 'img/t1.png', groups: [] },
@@ -37,7 +37,11 @@ function fakeRepo() {
       }
       if (id !== SKILL || kind !== 'SPEAKING') return null;
       return { id: SKILL, skill: 'SPEAKING', form: null, examId: 'exam-1', examTitle: 'Đề thử', durationMinutes: 15, sections: [
-        { order_no: 1, title: 'Part 1', section_type: 'PART', instruction: 'Hướng dẫn', config: {}, groups: [{ order_no: 1, question_type: 'SPEAKING_QUESTION', questions: [{ order_no: 1, question_type: 'SPEAKING_QUESTION', content: { text: 'Q1?' } }] }] },
+        { order_no: 1, title: 'Part 1', section_type: 'PART', instruction: 'Hướng dẫn', config: {}, groups: [{
+          order_no: 1, question_type: 'SPEAKING_QUESTION', questions: ['Q1?', 'Q2?', 'Q3?'].map((text, index) => ({
+            order_no: index + 1, question_type: 'SPEAKING_QUESTION', content: { text },
+          })),
+        }] },
         { order_no: 2, title: 'Part 2', section_type: 'PART', content: { cueCard: 'Describe...' }, config: { prepMinutes: 1, speakMinutes: 2 }, groups: [] },
         { order_no: 3, title: 'Part 3', section_type: 'PART', instruction: '', config: {}, groups: [{ order_no: 1, question_type: 'SPEAKING_QUESTION', questions: [{ order_no: 1, question_type: 'SPEAKING_QUESTION', content: { text: 'Q3?' } }] }] },
       ] };
@@ -57,6 +61,10 @@ function fakeRepo() {
     },
     async getAttempt(id) { return s.attempts.get(id) ?? null; },
     async resolveSectionId(_a, idx) { return sections[idx] ?? null; },
+    async getSpeakingPart(id, orderNo) {
+      const part = (await this.findSkill(id, 'SPEAKING'))?.sections.find(item => item.order_no === orderNo);
+      return part ? { ...part, id: sections[orderNo - 1] } : null;
+    },
     async listRecordings(id) { return s.recs.filter((r) => r.skillAttemptId === id && ['PENDING', 'UPLOADED'].includes(r.status)).map(view); },
     async listWritingTexts(id) { return s.texts.filter((t) => t.skillAttemptId === id && t.text !== null).map((t) => ({ taskKey: t.taskKey, text: t.text, updatedAt: t.updatedAt })); },
     async getWritingText(id, key) { const t = s.texts.find((x) => x.skillAttemptId === id && x.taskKey === key && x.text !== null); return t ? { taskKey: key, text: t.text, updatedAt: t.updatedAt } : null; },
@@ -159,7 +167,7 @@ test('đề Speaking trả đúng hình dạng hợp đồng, 404 khi không có
   const { service } = setup();
   const c = await service.getSpeakingContent(SKILL);
   assert.deepEqual(c.parts.map((p) => p.kind), ['qs', 'cue', 'qs']);
-  assert.deepEqual(c.parts[0].questions, ['Q1?']);
+  assert.deepEqual(c.parts[0].questions, ['Q1?', 'Q2?', 'Q3?']);
   assert.deepEqual(c.parts[1].cue, { prep: 1, speak: 2, text: 'Describe...' });
   assert.equal(c.title, 'Đề thử');
   assert.equal(await code(service.getSpeakingContent(NOSKILL)), '404:EXAM_SKILL_NOT_FOUND');
@@ -232,6 +240,20 @@ test('ghi âm: pending rồi confirm, hiện trong GET lượt, kiểm dung lư�
   assert.equal(recordingPath(U1, 'a', 'q', 'audio/unknown'), `speaking/${U1}/a/q.audio`);
 });
 
+test('Speaking đối chiếu Part và câu có trong đề trước khi đăng ký bản ghi đầu tiên', async () => {
+  const ctx = setup();
+  const { body } = await create(ctx.service);
+  assert.equal(await code(ctx.service.createRecording(U1, body.id, rec({ questionId: 'p3q0', partIndex: 0 }))), '400:QUESTION_PART_MISMATCH');
+  assert.equal(await code(ctx.service.createRecording(U1, body.id, rec({ questionId: 'p3q1', partIndex: 2 }))), '400:INVALID_QUESTION');
+  assert.equal(await code(ctx.service.createRecording(U1, body.id, rec({ questionId: 'p3q00', partIndex: 2 }))), '400:INVALID_QUESTION');
+  assert.equal(ctx.repo.s.recs.length, 0);
+  assert.equal(ctx.storage.st.uploadCalls.length, 0);
+  assert.deepEqual(await upload(ctx, body.id, { questionId: 'p3q0', partIndex: 2 }), { status: 'UPLOADED' });
+  assert.equal(ctx.repo.s.recs[0].sectionId, 'sec-3');
+  assert.deepEqual(await upload(ctx, body.id, { questionId: 'p2q0', partIndex: 1 }), { status: 'UPLOADED' });
+  assert.equal(await code(ctx.service.createRecording(U1, body.id, rec({ questionId: 'p2q1', partIndex: 1 }))), '400:INVALID_QUESTION');
+});
+
 test('Thi thật: mỗi câu chỉ một bản ghi, ghi lần hai trả 409, không đổi Part để lách', async () => {
   const ctx = setup();
   const { body } = await create(ctx.service);
@@ -284,6 +306,25 @@ test('Practice: ghi đè được (upsert); quá hạn cộng ân hạn thì t�
   assert.equal((await ctx.service.getAttempt(U1, body.id)).recordings.length, 1);
   advance(ctx, 15 * MIN + 121_000);
   assert.equal(await code(ctx.service.createRecording(U1, body.id, rec({ questionId: 'late' }))), '409:ATTEMPT_TIME_EXPIRED');
+});
+
+test('Practice: ghi lại cùng dung lượng, mất PUT rồi thử lại vẫn tải bản mới', async () => {
+  const ctx = setup();
+  const { body } = await create(ctx.service, { mode: 'PRACTICE' });
+  const first = await ctx.service.createRecording(U1, body.id, rec({ revision: 100 }));
+  ctx.storage.st.files.set(first.path, 1000);
+  await ctx.service.confirmRecording(U1, body.id, 'p1q1');
+
+  const next = rec({ revision: 200 });
+  const replacement = await ctx.service.createRecording(U1, body.id, next);
+  assert.notEqual(replacement.path, first.path);
+  assert.equal((await ctx.service.createRecording(U1, body.id, next)).alreadyUploaded, false);
+  ctx.storage.st.files.set(replacement.path, 1000);
+  assert.equal((await ctx.service.createRecording(U1, body.id, next)).alreadyUploaded, true);
+  await ctx.service.confirmRecording(U1, body.id, 'p1q1');
+  assert.equal((await ctx.service.getAttempt(U1, body.id)).recordings[0].revision, 200);
+  assert.equal((await ctx.service.createRecording(U1, body.id, next)).alreadyUploaded, true);
+  assert.equal(ctx.repo.s.recs.length, 1);
 });
 
 test('hoàn thành: hạn 14 ngày, thời gian do máy chủ tính, idempotent', async () => {

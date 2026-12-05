@@ -47,6 +47,8 @@ import {
   deleteSkill,
 } from './exam-editor.service.js';
 import { getSkillHistory } from './exam-history.service.js';
+import { examImportSchema, undoExamImportParams, undoExamImportSchema } from './exam-import.schema.js';
+import { importExam, undoExamImport } from './exam-import.service.js';
 import {
   startTranscriptionJob,
   getTranscriptionJob,
@@ -57,6 +59,24 @@ import { prisma } from '../../lib/prisma.js';
 export const adminExamsRouter = Router();
 
 adminExamsRouter.use(requireAuth, requireRole('ADMIN'));
+
+adminExamsRouter.post('/exam-sets/:id/imports', asyncHandler(async (req, res) => {
+  const params = idParamSchema.safeParse(req.params);
+  if (!params.success) throw new HttpError(400, 'VALIDATION_ERROR', 'Mã bộ đề không hợp lệ.');
+  const input = examImportSchema.safeParse(req.body);
+  if (!input.success) {
+    const errors = formatZodError(input.error);
+    throw new HttpError(400, 'VALIDATION_ERROR', errors[0]?.message || 'Nội dung tệp không hợp lệ.', errors);
+  }
+  res.json(await importExam(prisma, params.data.id, input.data, req.appUser!.id));
+}));
+
+adminExamsRouter.post('/exam-sets/:id/imports/:requestKey/undo', asyncHandler(async (req, res) => {
+  const params = undoExamImportParams.safeParse(req.params);
+  const input = undoExamImportSchema.safeParse(req.body);
+  if (!params.success || !input.success) throw new HttpError(400, 'VALIDATION_ERROR', 'Mã nhập đề không hợp lệ.');
+  res.json(await undoExamImport(prisma, params.data.id, params.data.requestKey, input.data.undoToken, req.appUser!.id));
+}));
 
 // A0: GET /admin/exam-topics (chủ đề Writing/Speaking đã có, cho combobox trong editor)
 adminExamsRouter.get(

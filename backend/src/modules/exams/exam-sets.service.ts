@@ -22,6 +22,16 @@ export async function lockExamSet(tx: Prisma.TransactionClient, id: string): Pro
   }
 }
 
+export async function lockExamSetForSkill(tx: Prisma.TransactionClient, skillId: string): Promise<void> {
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    select s.id from public.exam_sets s
+    join public.exams e on e.exam_set_id = s.id
+    join public.exam_skills k on k.exam_id = e.id
+    where k.id = ${skillId}::uuid for update of s
+  `;
+  if (!rows.length) throw new HttpError(404, 'EXAM_SKILL_NOT_FOUND', 'Không tìm thấy kỹ năng.');
+}
+
 export async function loadExamSetAdmin(
   tx: Prisma.TransactionClient | typeof prisma,
   id: string

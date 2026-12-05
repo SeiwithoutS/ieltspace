@@ -1,4 +1,9 @@
 {
-  "outputDirectory": ".",
-  "cleanUrls": true
+  "outputDirectory": "dist",
+  "cleanUrls": true,
+  "rewrites": [
+    { "source": "/auth/callback", "destination": "/" },
+    { "source": "/login", "destination": "/" },
+    { "source": "/reset-password", "destination": "/" }
+  ]
 }

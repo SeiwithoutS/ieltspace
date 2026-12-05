@@ -36,6 +36,7 @@ export function countWords(text: string) {
 
 const notFound = () => new HttpError(404, 'ATTEMPT_NOT_FOUND', 'Không tìm thấy lượt làm bài.');
 const contentExpired = () => new HttpError(410, 'CONTENT_EXPIRED', 'Nội dung đã hết hạn lưu.');
+const invalidSpeakingQuestion = () => new HttpError(400, 'INVALID_QUESTION', 'Câu hỏi không tồn tại trong đề Speaking.');
 const DAY_MS = 24 * 3600 * 1000;
 
 const EXTENSIONS: Record<string, string> = {
@@ -43,9 +44,10 @@ const EXTENSIONS: Record<string, string> = {
   'audio/mpeg': 'mp3', 'audio/mp3': 'mp3', 'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/wave': 'wav',
 };
 
-export function recordingPath(userId: string, attemptId: string, questionKey: string, mimeType: string) {
+export function recordingPath(userId: string, attemptId: string, questionKey: string, mimeType: string, revision?: number) {
   const base = mimeType.split(';')[0].trim().toLowerCase();
-  return `speaking/${userId}/${attemptId}/${questionKey}.${EXTENSIONS[base] ?? 'audio'}`;
+  const filename = revision === undefined ? questionKey : `${questionKey}-${revision}`;
+  return `speaking/${userId}/${attemptId}/${filename}.${EXTENSIONS[base] ?? 'audio'}`;
 }
 
 export function createAttemptsService({ repo, storage, clock = () => new Date(), imageUrl }: AttemptsDeps) {
@@ -93,8 +95,13 @@ export function createAttemptsService({ repo, storage, clock = () => new Date(),
   }
 
   return {
-    async getSpeakingContent(examSkillId: string) {
-      const skill = await repo.findPublishedSkill(examSkillId, 'SPEAKING');
+    async getSpeakingContent(examSkillId: string, ownerAttempt?: { userId: string; id: string }) {
+      if (ownerAttempt) {
+        const attempt = await ownedAttempt(ownerAttempt.userId, ownerAttempt.id);
+        assertSkill(attempt, 'SPEAKING');
+        if (attempt.examSkillId !== examSkillId) throw notFound();
+      }
+      const skill = await repo.findSkill(examSkillId, 'SPEAKING', !!ownerAttempt);
       if (!skill) throw new HttpError(404, 'EXAM_SKILL_NOT_FOUND', 'Đề Speaking không tồn tại hoặc chưa được đăng.');
       const c = sectionsToSpeaking(skill.sections);
       const qs = (p: { instruction: string; questions: string[] }) => ({
@@ -124,7 +131,7 @@ export function createAttemptsService({ repo, storage, clock = () => new Date(),
     },
 
     async getWritingContent(examSkillId: string) {
-      const skill = await repo.findPublishedSkill(examSkillId, 'WRITING');
+      const skill = await repo.findSkill(examSkillId, 'WRITING');
       if (!skill) throw new HttpError(404, 'EXAM_SKILL_NOT_FOUND', 'Đề Writing không tồn tại hoặc chưa được đăng.');
       const content = sectionsToWriting(skill.sections, imageUrl ? (p) => imageUrl(p) || null : undefined);
       const minWordsOf = (orderNo: number, key: 'task1' | 'task2') => {
@@ -159,7 +166,7 @@ export function createAttemptsService({ repo, storage, clock = () => new Date(),
       }
       // Kỹ năng do đề quyết định (không tin client): thử Speaking trước, không có thì Writing.
       const skill =
-        (await repo.findPublishedSkill(input.examSkillId, 'SPEAKING')) ?? (await repo.findPublishedSkill(input.examSkillId, 'WRITING'));
+        (await repo.findSkill(input.examSkillId, 'SPEAKING')) ?? (await repo.findSkill(input.examSkillId, 'WRITING'));
       if (!skill) throw new HttpError(404, 'EXAM_SKILL_NOT_FOUND', 'Đề không tồn tại hoặc chưa được đăng.');
       const available = skill.skill === 'WRITING' ? [1, 2] : [1, 2, 3];
       const sections = input.mode === 'PRACTICE' && input.sections
@@ -205,12 +212,19 @@ export function createAttemptsService({ repo, storage, clock = () => new Date(),
         contentStatus: status,
         contentExpiresAt: status === 'HELD' ? null : a.contentExpiresAt?.toISOString() ?? null,
         elapsedSeconds: a.status === 'COMPLETED' ? a.durationSeconds : null,
-        recordings: recordings.map((r) => ({
-          questionId: r.questionKey, partIndex: r.partIndex, status: r.status, durationMs: r.durationMs, size: r.size,
-        })),
+        examSkillId: a.examSkillId,
+        recordings: recordings.map((r) => {
+          const revision = Number(/\/p[123]q\d+-(\d+)\.[^.\/]+$/.exec(r.audioPath)?.[1]);
+          return {
+            questionId: r.questionKey, partIndex: r.partIndex, status: r.status, durationMs: r.durationMs, size: r.size,
+            ...(revision ? { revision } : {}),
+          };
+        }),
         // Chỉ Writing: số từ và mốc lưu, không kèm nội dung (đọc nội dung bằng GET .../writing/:taskKey).
         ...(isWriting
-          ? { tasks: texts.map((t) => ({ taskKey: t.taskKey, wordCount: countWords(t.text), updatedAt: t.updatedAt.toISOString() })) }
+          ? {
+              tasks: texts.map((t) => ({ taskKey: t.taskKey, wordCount: countWords(t.text), updatedAt: t.updatedAt.toISOString() })),
+            }
           : {}),
       };
     },
@@ -221,11 +235,22 @@ export function createAttemptsService({ repo, storage, clock = () => new Date(),
       assertSkill(a, 'SPEAKING');
       const current = await repo.getRecording(a.id, input.questionId);
       assertWritable(a, now, current?.status === 'PENDING');
-      if (a.sections && !a.sections.includes(input.partIndex + 1)) {
+      const partNumber = input.partIndex + 1;
+      if (a.sections && !a.sections.includes(partNumber)) {
         throw new HttpError(400, 'INVALID_PART', 'Part không thuộc phạm vi lượt luyện tập này.');
       }
-      const sectionId = await repo.resolveSectionId(a, input.partIndex);
-      if (!sectionId) throw new HttpError(400, 'INVALID_PART', 'Part không tồn tại trong đề.');
+      const question = /^p([123])q(0|[1-9]\d*)$/.exec(input.questionId);
+      if (!question) throw invalidSpeakingQuestion();
+      if (Number(question[1]) !== partNumber) {
+        throw new HttpError(400, 'QUESTION_PART_MISMATCH', 'Câu hỏi không thuộc Part này.');
+      }
+      const section = await repo.getSpeakingPart(a.examSkillId, partNumber);
+      if (!section) throw new HttpError(400, 'INVALID_PART', 'Part không tồn tại trong đề.');
+      // Dùng đề của lượt làm, kể cả bản đã lưu trữ. Khớp cách buildSpeakingSteps bỏ câu trống rồi đánh số từ 0.
+      const { part1, part2, part3 } = sectionsToSpeaking([section]);
+      const prompts = [part1.questions, [part2.cueCard], part3.questions][input.partIndex];
+      if (Number(question[2]) >= prompts.filter(text => text.trim()).length) throw invalidSpeakingQuestion();
+      const sectionId = section.id;
       if (current && current.sectionId !== sectionId) {
         throw new HttpError(400, 'QUESTION_PART_MISMATCH', 'Câu hỏi không thuộc Part này.');
       }
@@ -247,17 +272,19 @@ export function createAttemptsService({ repo, storage, clock = () => new Date(),
         return { uploadUrl: await storage.createUploadUrl(current.audioPath, false), path: current.audioPath, alreadyUploaded: false };
       }
 
-      const path = recordingPath(userId, a.id, input.questionId, input.mimeType);
-      // Practice: hàng PENDING cùng đường dẫn mà file đã nằm trên storage đúng dung lượng thì khỏi tải lại.
-      const already = current?.status === 'PENDING' && current.audioPath === path && (await uploadedAlready(path, input.size));
+      const path = recordingPath(userId, a.id, input.questionId, input.mimeType, strict ? undefined : input.revision);
+      // Practice: chỉ bỏ PUT khi file thuộc đúng lần ghi, vì hai lần ghi có thể có cùng dung lượng.
+      if (!strict && input.revision !== undefined && current?.audioPath === path &&
+          (current.status === 'UPLOADED' || await uploadedAlready(path, current.size))) {
+        return { uploadUrl: null, path, alreadyUploaded: true };
+      }
       const row = await repo.upsertRecording({
         skillAttemptId: a.id, sectionId, questionKey: input.questionId, audioPath: path, mimeType: input.mimeType.trim(),
         size: input.size, durationMs: input.durationMs, overwrite: !strict, now,
       });
       if (!row) throw new HttpError(409, 'RECORDING_ALREADY_EXISTS', 'Câu hỏi này đã có bản ghi, không thể ghi lại.');
-      if (already) return { uploadUrl: null, path, alreadyUploaded: true };
-      const uploadUrl = await storage.createUploadUrl(path, !strict);
       if (current && current.audioPath !== path) await storage.removeObjects([current.audioPath]).catch(() => undefined);
+      const uploadUrl = await storage.createUploadUrl(path, !strict);
       return { uploadUrl, path, alreadyUploaded: false };
     },
 

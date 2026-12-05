@@ -30,7 +30,8 @@ Duy trì một backend chia module. Route/controller đọc đầu vào và tr�
 ## Cấu trúc kết nối CSDL và Hiệu năng (Performance Architecture)
 
 - **Supavisor Pooler & Direct URL**: 
-  - `DATABASE_URL` trỏ vào Supavisor transaction pooler qua cổng 6543 với `pgbouncer=true&connection_limit=5`, phục vụ xử lý đồng thời của Node.js Express.
+  - Backend dùng `DATABASE_URL` cho kết nối qua Supavisor. Nếu chuỗi kết nối chưa đặt giới hạn, Prisma dùng một kết nối cho mỗi tiến trình và chờ lấy kết nối tối đa 20 giây. Các tham số `connection_limit` và `pool_timeout` đã đặt trong URL vẫn có hiệu lực. Transaction tương tác mặc định chờ lấy kết nối 20 giây. Thời gian chạy transaction giữ theo thiết lập hiện có.
+  - Dùng URL do Supabase cấp cho chế độ đã chọn. URL mẫu dùng transaction mode qua cổng 6543 với `pgbouncer=true`. Với session mode qua cổng 5432, mỗi kết nối Prisma giữ một kết nối PostgreSQL. Khi tăng giới hạn hoặc số tiến trình, tính tổng kết nối theo sức chứa của pool Supabase.
   - `DIRECT_URL` trỏ vào PostgreSQL trực tiếp qua cổng 5432 cho Prisma CLI thực thi các câu lệnh DDL migration.
 - **Xác thực JWT tại chỗ (Local JWKS)**:
   - Middleware `requireAuth` xác thực chữ ký JWT bằng public key từ endpoint JWKS của Supabase (`jose` quản lý cache khóa cục bộ), không gọi HTTP tới Supabase Auth qua mạng.

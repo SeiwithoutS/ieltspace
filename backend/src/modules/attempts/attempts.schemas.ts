@@ -60,6 +60,7 @@ export const createRecordingSchema = z
   .object({
     questionId: questionKeySchema,
     partIndex: z.number().int().min(0).max(2),
+    revision: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
     durationMs: z.number().int().min(0).max(RECORDING_MAX_DURATION_MS),
     mimeType: z.string().trim().max(100).regex(/^audio\/[A-Za-z0-9.+-]+(\s*;.*)?$/i),
     size: z.number().int().min(1).max(RECORDING_MAX_BYTES),

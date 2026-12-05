@@ -111,11 +111,22 @@ export function useStudyResults({ kind, skill, group, limit }: ResultFilters) {
   };
 }
 
+const progressChangedEvent = 'ielts:learner-progress-changed';
+
 export function useLearningProgress(userId: string) {
   const [state, setState] = useState<{ data: LearningProgress | null; error: string }>({ data: null, error: '' });
   const [revision, setRevision] = useState(0);
   const readVersion = useRef(0);
   const scheduleNext = useRef<(data: LearningProgress) => void>();
+  const instanceId = useRef(Math.random());
+
+  useEffect(() => {
+    function onChanged(event: Event) {
+      if ((event as CustomEvent<number>).detail !== instanceId.current) setRevision(value => value + 1);
+    }
+    window.addEventListener(progressChangedEvent, onChanged);
+    return () => window.removeEventListener(progressChangedEvent, onChanged);
+  }, []);
 
   useEffect(() => {
     if (!userId) return;
@@ -160,6 +171,7 @@ export function useLearningProgress(userId: string) {
     readVersion.current++;
     setState({ data, error: '' });
     scheduleNext.current?.(data);
+    window.dispatchEvent(new CustomEvent(progressChangedEvent, { detail: instanceId.current }));
   }
 
   return { ...state, checkIn, reload: () => setRevision(value => value + 1), retry: () => { setState({ data: null, error: '' }); setRevision(value => value + 1); } };

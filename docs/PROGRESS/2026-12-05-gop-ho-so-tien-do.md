@@ -49,3 +49,11 @@ Kế hoạch GP-01 đến GP-14 gộp `Profile`, `StudentHome` và tab tóm tắ
 - Đã xóa: StudentHome, GoalProgress, ActivityCalendar (+css), StudyGoals, learner-dashboard.css, pages/account/AvatarMenu.tsx. pages.ts giữ alias AvatarMenu trỏ Profile vì LearnerHeader còn dùng.
 - Còn lại chưa xóa: getStudyGoals, getStudyActivityCalendar, LearnerActivityCalendar (không còn dùng).
 - Kiểm: tsc 0 lỗi, profile-metrics 9/9, backend band-averages 6/6. Chưa chạy vite build, chưa xem trình duyệt (375/768/1366, tối, tooltip, kéo ảnh), chưa chạy SQL band_history trên DB thật.
+
+## Onboarding mục tiêu (05/12)
+- `components/profile/OnboardingGoals.tsx`, gắn ở StudentLanding: tài khoản chưa có mục tiêu (`/learner/progress` trả `goal: null`) được hỏi band tổng (mặc định 6,5) và số phiên/ngày (mặc định 1) sau khi đăng nhập. Lưu qua POST /learner/goals. "Để sau" hoặc Esc ghi `localStorage` theo user nên không hỏi lại; sửa sau ở Hồ sơ và tiến độ.
+- Chưa kiểm trên trình duyệt thật.
+
+## Điểm danh tự động và giữ đăng nhập 48 giờ (05/12)
+- `components/learner/AutoCheckIn.tsx` gắn trong App cho vai trò LEARNER: khi tải tiến độ thấy hôm nay (giờ Việt Nam) chưa điểm danh thì gọi POST /learner/check-in. Hook tiến độ tự tải lại khi quay lại tab và khi sang ngày mới nên cũng điểm danh được cho tab mở qua nửa đêm. Điểm danh xong phát sự kiện để các khối khác (CheckInCard) tải lại. Nút điểm danh thủ công vẫn giữ làm dự phòng.
+- `session-cookie.ts`: cookie refresh còn 48 giờ (trước 7 ngày), được đặt lại mỗi lần refresh nên quay lại trong 48 giờ thì phiên được giữ.

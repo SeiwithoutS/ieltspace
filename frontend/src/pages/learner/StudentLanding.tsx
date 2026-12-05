@@ -4,6 +4,7 @@ import LearnerHeader from "../../components/navigation/LearnerHeader";
 import FeaturedSamples from "../../components/samples/FeaturedSamples";
 import { useDailyMotivation } from "../../lib/learner/daily-motivation";
 import { useAccount } from "../../lib/auth/account";
+import OnboardingGoals from "../../components/profile/OnboardingGoals";
 import StudyProgress from "../../components/learner/StudyProgress";
 import StudyResults from "../../components/learner/StudyResults";
 import { styleOf, cssText, getAccentColors } from "../../lib/shared/styles";
@@ -19,6 +20,7 @@ export default function StudentLanding({ accent }: { accent?: string }) {
   const showGuard = () => setGuardOpen(true);
   return (
     <>
+      <OnboardingGoals userId={account.id} />
       {"\n"}
       {"\n"}
       <style>

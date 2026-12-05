@@ -3,6 +3,8 @@ import type { CookieOptions, Response } from 'express';
 import { env } from '../../config.js';
 
 export const REFRESH_COOKIE = 'ielts_refresh_token';
+// Giữ đăng nhập 48 giờ kể từ lần gần nhất phiên được làm mới (cookie được đặt lại mỗi lần refresh).
+export const refreshCookieMaxAgeMs = 48 * 60 * 60 * 1000;
 
 const cookieOptions: CookieOptions = {
   httpOnly: true,
@@ -38,7 +40,7 @@ export function readRecoveryCookie(cookie: unknown, tokenHash: string) {
 }
 
 export function setRefreshCookie(res: Response, refreshToken: string) {
-  res.cookie(REFRESH_COOKIE, refreshToken, { ...cookieOptions, maxAge: 7 * 24 * 60 * 60 * 1000 });
+  res.cookie(REFRESH_COOKIE, refreshToken, { ...cookieOptions, maxAge: refreshCookieMaxAgeMs });
 }
 
 export function clearRefreshCookie(res: Response) {

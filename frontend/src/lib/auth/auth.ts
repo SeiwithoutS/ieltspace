@@ -116,7 +116,7 @@ export async function logout(){
  }finally{await cleared;signingOut=false;}
 }
 export function navigate(page:string){history.pushState(null,'','#'+page);window.dispatchEvent(new PopStateEvent('popstate'));}
-export function home(){return user?.role==='ADMIN'?'AdminHome':user?.role==='TEACHER'?'TeacherHome':'StudentHome';}
+export function home(){return user?.role==='ADMIN'?'AdminHome':user?.role==='TEACHER'?'TeacherHome':'StudentLanding';}
 export function getAccessToken(){return accessToken;}
 
 export function recheckAuthProfile(): Promise<void> {

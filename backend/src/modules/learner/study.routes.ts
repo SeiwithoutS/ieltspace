@@ -24,9 +24,11 @@ function studyRouter() {
   return router;
 }
 
+// Band kỹ năng có thể bỏ trống hoặc null (chỉ cần overall và dailySessions).
 const band = z.number().min(0).max(9).multipleOf(0.5).nullable();
+const optionalBand = band.default(null);
 const goalSchema = z.object({
-  overall: band, listening: band, reading: band, writing: band, speaking: band,
+  overall: band, listening: optionalBand, reading: optionalBand, writing: optionalBand, speaking: optionalBand,
   dailySessions: z.number().int().min(1).max(2147483647),
 }).strict();
 type Goal = z.infer<typeof goalSchema> & { id: string; effectiveFrom: Date };

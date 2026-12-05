@@ -151,7 +151,35 @@ type DashboardRow = {
   days: { date: string; practice: number; flashcards: number }[];
   skills: Record<string, number>;
   latestBands: Record<string, { band: number; date: string }>;
+  // Danh sách band Thi thật mỗi kỹ năng, đã sắp xếp mới nhất trước (không giới hạn theo days).
+  bandHistory: Record<string, number[]>;
 };
+
+export type SkillBandAverage = { average: number; count: number; latest: number; previous: number | null };
+
+// bands: band hợp lệ của các lượt Thi thật, mới nhất trước. Rỗng thì trả null.
+export function summarizeBands(bands: number[]): SkillBandAverage | null {
+  const valid = bands.filter(band => Number.isFinite(band) && band >= 0 && band <= 9);
+  if (!valid.length) return null;
+  const sum = valid.reduce((total, band) => total + band, 0);
+  return {
+    average: Math.round((sum / valid.length) * 100) / 100,
+    count: valid.length,
+    latest: valid[0],
+    previous: valid.length > 1 ? valid[1] : null,
+  };
+}
+
+const bandSkills = ['LISTENING', 'READING', 'WRITING', 'SPEAKING'] as const;
+
+export function buildBandAverages(history: Record<string, number[]> | null | undefined) {
+  const result: Partial<Record<(typeof bandSkills)[number], SkillBandAverage>> = {};
+  for (const skill of bandSkills) {
+    const summary = summarizeBands(history?.[skill] ?? []);
+    if (summary) result[skill] = summary;
+  }
+  return result;
+}
 
 export async function readLearnerDashboard(db: typeof prisma, userId: string, days: number) {
   const [row] = await db.$queryRaw<DashboardRow[]>`WITH calendar AS (
@@ -198,6 +226,19 @@ export async function readLearnerDashboard(db: typeof prisma, userId: string, da
         AND sa.completed_at <= measured_at AND ${fullTestForGoal} AND sa.band_score BETWEEN 0 AND 9
         AND score.scored_at BETWEEN (first_day::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh') AND measured_at
       ORDER BY sk.skill,score.scored_at DESC,sa.completed_at DESC,sa.id DESC
+    ), band_history AS (
+      SELECT sk.skill, jsonb_agg(sa.band_score::float8 ORDER BY score.scored_at DESC,sa.completed_at DESC,sa.id DESC) AS bands
+      FROM public.attempts a JOIN public.skill_attempts sa ON sa.attempt_id=a.id
+      JOIN public.exam_skills sk ON sk.id=sa.exam_skill_id AND sk.exam_id=a.exam_id
+      CROSS JOIN bounds
+      CROSS JOIN LATERAL (
+        SELECT CASE WHEN sk.skill IN ('LISTENING','READING') THEN sa.completed_at
+          ELSE ${publishedBandAt} END AS scored_at
+      ) score
+      WHERE a.user_id=${userId}::uuid AND a.status='COMPLETED' AND sa.status='COMPLETED'
+        AND sa.completed_at <= measured_at AND ${fullTestForGoal} AND sa.band_score BETWEEN 0 AND 9
+        AND score.scored_at IS NOT NULL AND score.scored_at <= measured_at
+      GROUP BY sk.skill
     ) SELECT (SELECT count(*)::int FROM practice) AS practice,
       (SELECT count(*)::int FROM flashcards) AS flashcards,
       (SELECT count(DISTINCT i.vocabulary_id)::int FROM flashcards f JOIN public.flashcard_session_items i
@@ -205,8 +246,10 @@ export async function readLearnerDashboard(db: typeof prisma, userId: string, da
       (SELECT jsonb_agg(to_jsonb(d) ORDER BY d.date) FROM daily d) AS days,
       coalesce((SELECT jsonb_object_agg(skill, total) FROM skills), '{}') AS skills,
       coalesce((SELECT jsonb_object_agg(skill, jsonb_build_object('band', band, 'date', date))
-        FROM latest_bands), '{}') AS "latestBands"`;
-  return row;
+        FROM latest_bands), '{}') AS "latestBands",
+      coalesce((SELECT jsonb_object_agg(skill, bands) FROM band_history), '{}') AS "bandHistory"`;
+  const { bandHistory, ...dashboard } = row;
+  return { ...dashboard, bandAverages: buildBandAverages(bandHistory) };
 }
 
 type HistoryRow = { id: string; title: string; completedAt: Date; skill: string; form: string | null;

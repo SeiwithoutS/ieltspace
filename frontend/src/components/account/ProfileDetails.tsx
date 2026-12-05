@@ -1,8 +1,6 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import type { Account } from '../../lib/auth/account';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import { changePassword } from '../../lib/auth/auth';
-import { deleteAvatar, getAvatarOptions, getPasswordOptions, saveAvatar, saveDisplayName, sendPasswordSetupEmail } from '../../lib/auth/profile-api';
-import AvatarContent from './AvatarContent';
+import { getPasswordOptions, sendPasswordSetupEmail } from '../../lib/auth/profile-api';
 
 const border = 'border-[var(--attempt-line-d6d4d0,#D6D4D0)]';
 const row = `flex flex-wrap items-center justify-between gap-3 py-3 border-0 border-t border-solid ${border}`;
@@ -18,7 +16,7 @@ function Status({ value }: { value: Feedback | null }) {
   return <p role={value.error ? 'alert' : 'status'} className="m-0 text-sm">{value.text}</p>;
 }
 
-export function PasswordSettings({ staffActions }: { staffActions?: ReactNode }) {
+export function PasswordSettings({ staffActions, stacked = false }: { staffActions?: ReactNode; stacked?: boolean }) {
   const [open, setOpen] = useState(false);
   const [options, setOptions] = useState<Awaited<ReturnType<typeof getPasswordOptions>>>();
   const [busy, setBusy] = useState<'change' | 'email' | null>(null);
@@ -67,16 +65,17 @@ export function PasswordSettings({ staffActions }: { staffActions?: ReactNode })
     } finally { setBusy(null); }
   }
 
-  const toggle = <button type="button" className={staffActions ? staffAction : action}
+  const staffLayout = stacked || !!staffActions;
+  const toggle = <button type="button" className={staffLayout ? staffAction : action}
     aria-expanded={open} disabled={!!busy} onClick={() => open ? setOpen(false) : void showForm()}>
-    {staffActions && <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+    {staffLayout && <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
       <rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" />
     </svg>}
     {open ? 'Đóng' : 'Đổi mật khẩu'}
   </button>;
 
-  return <div className={staffActions ? 'grid gap-3' : row}>
-    {staffActions
+  return <div className={staffLayout ? 'grid gap-3' : row}>
+    {staffLayout
       ? <div className="flex flex-wrap items-start gap-2.5">{toggle}{staffActions}</div>
       : <><span className={muted}>Mật khẩu</span>{toggle}</>}
     {open && <div className="w-full grid gap-3">
@@ -107,83 +106,4 @@ export function PasswordSettings({ staffActions }: { staffActions?: ReactNode })
       <Status value={feedback} />
     </div>}
   </div>;
-}
-
-export default function ProfileDetails({ account }: { account: Account }) {
-  const [maxBytes, setMaxBytes] = useState<number>();
-  useEffect(() => {
-    let active = true;
-    void getAvatarOptions().then(options => { if (active) setMaxBytes(options.maxBytes); }).catch(() => {});
-    return () => { active = false; };
-  }, []);
-  const maxMiB = maxBytes ? maxBytes / (1024 * 1024) : undefined;
-  const [editing, setEditing] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [feedback, setFeedback] = useState<Feedback | null>(null);
-
-  async function save(operation: () => Promise<void>, success: string) {
-    if (busy) return;
-    setBusy(true);
-    setFeedback(null);
-    try {
-      await operation();
-      setFeedback({ text: success });
-    } catch (error) {
-      setFeedback({ text: error instanceof Error ? error.message : 'Chưa lưu được thay đổi.', error: true });
-    } finally { setBusy(false); }
-  }
-
-  function chooseAvatar(file: File) {
-    if (!['image/jpeg', 'image/png'].includes(file.type) || file.size === 0 || (maxBytes && file.size > maxBytes)) {
-      setFeedback({ text: `Chọn ảnh JPG hoặc PNG${maxMiB ? ` tối đa ${maxMiB} MB` : ''}.`, error: true });
-      return;
-    }
-    void save(() => saveAvatar(file), 'Đã lưu ảnh đại diện.');
-  }
-
-  return <section aria-label="Thông tin cá nhân" className={`bg-[var(--attempt-bg-ffffff,#FFFFFF)] rounded-[22px] border border-solid ${border} p-4 sm:p-7 grid gap-3 shadow-sm`}>
-    <h2 className="m-0 text-lg font-bold">Thông tin cá nhân</h2>
-    <div className="flex flex-wrap items-center gap-3 pb-2">
-      <span className={`w-[72px] h-[72px] shrink-0 rounded-full border border-solid ${border} bg-[var(--attempt-bg-e8e4fa,#E8E4FA)] text-[var(--attempt-text-5543b0,#5543B0)] grid place-items-center text-xl font-bold`}>
-        <AvatarContent avatar={account.avatar} initials={account.initials} />
-      </span>
-      <div className="flex-1 min-w-24">
-        <div className="font-semibold">Ảnh đại diện</div>
-        <div className={`text-sm ${muted}`}>JPG hoặc PNG{maxMiB ? `, tối đa ${maxMiB} MB.` : '.'}</div>
-      </div>
-      <div className="flex flex-wrap gap-2">
-        <label className={`inline-flex items-center relative ${action} ${busy ? 'opacity-50' : ''} focus-within:outline focus-within:outline-2`}>
-          {account.avatar ? 'Đổi ảnh' : 'Tải ảnh'}
-          <input className="sr-only" type="file" accept="image/jpeg,image/png" disabled={busy} onChange={event => {
-            const file = event.currentTarget.files?.[0];
-            event.currentTarget.value = '';
-            if (file) chooseAvatar(file);
-          }} />
-        </label>
-        {account.avatar && <button type="button" disabled={busy} className={action} onClick={() => void save(deleteAvatar, 'Đã gỡ ảnh đại diện.')}>Gỡ ảnh</button>}
-      </div>
-    </div>
-    <div className={row}>
-      {editing ? <form className="w-full flex flex-wrap items-end gap-2" onSubmit={event => {
-        event.preventDefault();
-        const displayName = String(new FormData(event.currentTarget).get('displayName') ?? '').trim();
-        void save(async () => { await saveDisplayName(displayName); setEditing(false); }, 'Đã lưu tên hiển thị.');
-      }}>
-        <label className="grid gap-1 flex-1 min-w-32 text-sm">Tên hiển thị
-          <input name="displayName" defaultValue={account.name} minLength={2} maxLength={100} required autoFocus disabled={busy} className={input} />
-        </label>
-        <button type="submit" disabled={busy} className={action}>Lưu tên</button>
-        <button type="button" disabled={busy} className={action} onClick={() => setEditing(false)}>Hủy</button>
-      </form> : <>
-        <span className={muted}>Tên hiển thị</span>
-        <div className="flex flex-wrap items-center gap-2 max-w-full"><strong className="break-all">{account.name}</strong>
-          <button type="button" disabled={busy} className={action} onClick={() => setEditing(true)}>Chỉnh sửa</button>
-        </div>
-      </>}
-    </div>
-    <div className={row}><span className={muted}>Email đăng nhập</span><strong className="break-all">{account.email || 'Chưa có email'}</strong></div>
-    {busy && <p role="status" className="m-0 text-sm">Đang lưu thay đổi…</p>}
-    <Status value={feedback} />
-    <PasswordSettings />
-  </section>;
 }

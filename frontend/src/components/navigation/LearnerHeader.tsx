@@ -1073,7 +1073,7 @@ export default function LearnerHeader({
 
 									{/* Account Nav Items */}
 									<PageLink
-										page="StudentHome"
+										page="Profile"
 										onClick={closeMobile}
 										className="flex items-center gap-2.5 p-2.5 rounded-xl text-sm text-[var(--attempt-text-352637,#352637)] hover:bg-[var(--attempt-bg-ffffff,#FFFFFF)] no-underline font-medium"
 									>
@@ -1087,9 +1087,10 @@ export default function LearnerHeader({
 											strokeLinecap="round"
 											strokeLinejoin="round"
 										>
-											<path d="M4 11l8-7 8 7v9H4z" />
+											<circle cx="12" cy="8" r="4" />
+											<path d="M4 21a8 8 0 0 1 16 0" />
 										</svg>
-										Dashboard
+										Hồ sơ cá nhân
 									</PageLink>
 									<PageLink
 										page="PracticeHistory"
@@ -1109,26 +1110,6 @@ export default function LearnerHeader({
 											<path d="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5m4 0v5l3 2" />
 										</svg>
 										Lịch sử luyện tập
-									</PageLink>
-									<PageLink
-										page="Profile"
-										onClick={closeMobile}
-										className="flex items-center gap-2.5 p-2.5 rounded-xl text-sm text-[var(--attempt-text-352637,#352637)] hover:bg-[var(--attempt-bg-ffffff,#FFFFFF)] no-underline font-medium"
-									>
-										<svg
-											width="17"
-											height="17"
-											viewBox="0 0 24 24"
-											fill="none"
-											stroke="currentColor"
-											strokeWidth="2"
-											strokeLinecap="round"
-											strokeLinejoin="round"
-										>
-											<circle cx="12" cy="8" r="4" />
-											<path d="M4 21a8 8 0 0 1 16 0" />
-										</svg>
-										Hồ sơ cá nhân
 									</PageLink>
 									<button
 										type="button"

@@ -33,7 +33,7 @@ export default function StudyProgress({ userId }: { userId: string }) {
   return <section aria-label="Mục tiêu hôm nay" className={`${studyPanel} flex flex-1 flex-col gap-3.5`}>
     <div className="flex flex-wrap items-baseline justify-between gap-2">
       <h2 className="m-0 text-lg font-bold">Mục tiêu hôm nay</h2>
-      <PageLink page="Profile" className="text-sm font-semibold">{data?.goal ? 'Sửa mục tiêu' : 'Đặt mục tiêu'}</PageLink>
+      <PageLink page="Profile" query="goals=1" className="text-sm font-semibold">{data?.goal ? 'Sửa mục tiêu' : 'Đặt mục tiêu'}</PageLink>
     </div>
     {error && <p role="alert" className="m-0">{error} <button type="button" onClick={retry}>Thử lại</button></p>}
     {!data && !error && <p role="status" className="m-0">Đang tải tiến độ…</p>}

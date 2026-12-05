@@ -30,7 +30,10 @@ export async function putAvatar(key: string, bytes: Buffer, contentType: string)
     }
   }
   const { error } = await supabaseBucket().upload(key, bytes, { contentType, upsert: false });
-  if (error) throw new HttpError(503, 'AVATAR_UPLOAD_FAILED', 'Chưa thể lưu ảnh đại diện. Vui lòng thử lại.');
+  if (error) {
+    console.warn('Supabase avatar upload failed', { bucket: env.STORAGE_BUCKET_AVATARS, message: error.message });
+    throw new HttpError(503, 'AVATAR_UPLOAD_FAILED', 'Chưa thể lưu ảnh đại diện. Vui lòng thử lại.');
+  }
   return key;
 }
 

@@ -409,7 +409,7 @@ function Body() {
       ) : missing ? (
         <div role="status" className="[padding:40px_32px] text-center [color:var(--attempt-text-706473)]">
           {"Không tìm thấy bài làm cần xác nhận. "}
-          <button type="button" className="underline" onClick={() => navigate("StudentHome")}>
+          <button type="button" className="underline" onClick={() => navigate("StudentLanding")}>
             {"Về trang chủ"}
           </button>
         </div>
@@ -436,7 +436,7 @@ function Body() {
           gradingLabel={gradingRequest?.status === 'CANCELLED' ? 'Gửi lại yêu cầu chấm' : undefined}
           notices={downloadError ? [...notices, downloadError] : notices}
           canGrade={canSend}
-          onHome={() => navigate("StudentHome")}
+          onHome={() => navigate("StudentLanding")}
           onHistory={() => navigate("MyWS")}
         />
       )}

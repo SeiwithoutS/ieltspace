@@ -69,7 +69,7 @@ export default function DesktopOnly({
             <br />
             <button
               type="button"
-              onClick={() => navigate("StudentHome")}
+              onClick={() => navigate("StudentLanding")}
               className="cursor-pointer rounded-full border-0 bg-[#352637] px-6 py-3 font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#2963CC]"
             >
               Về trang chủ

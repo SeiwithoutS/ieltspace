@@ -71,6 +71,30 @@ Mọi mã dưới đây đã có ánh xạ tối trong `dark-palette.json`. Vi�
 | Writing (butter) | `#FBEDBF` / `#7A5A0E` | `#352E18` / `#F4D66F` |
 | Speaking (xanh tím) | `#E8E4FA` / `#5543B0` | `#282543` / `#C3B9F7` |
 
+### Màu trang Hồ sơ và tiến độ (05/12/2026)
+
+Giá trị lấy từ `frontend/src/lib/learner/profile-metrics.ts` (`skillTheme`) và `frontend/src/components/profile/profile-panels.css`.
+
+| Token | Mã | Dùng cho |
+|---|---|---|
+| goal-line (cam) | `#E0701A` | Vạch ngang nét đứt 2px "Số phiên học mỗi ngày" trong biểu đồ hoạt động và mẫu chú thích |
+| bar-practice | nền `#E3ECFD`, viền trong `#2257B8` (inset 1px) | Phần dưới cột chồng: bài hoàn thành |
+| bar-flashcard | nền `#DCEDE2`, viền trong `#2E6A48` (inset 1px) | Phần trên cột chồng: phiên Flashcard |
+| tooltip | nền `#352637`, chữ trắng 12px | Ô nổi khi rê chuột vào cột |
+
+Cam đậm `#C2570C` chưa được dùng trong mã nên chưa là token.
+
+Chip kỹ năng trong bảng lịch sử và thanh "Luyện tập theo kỹ năng" của trang này (nền / chữ). Mỗi kỹ năng một màu riêng, **né vàng, xanh dương và xanh lá vì đây là màu trạng thái** (Band, độ chính xác, Đã có kết quả, Chờ phân công, Đã lưu):
+
+| Kỹ năng | Nền | Chữ |
+|---|---|---|
+| Listening (tím) | `#E8E4FA` | `#5543B0` |
+| Reading (hồng) | `#FCE3EE` | `#9B2C5A` |
+| Writing (cam đào) | `#FFE5D6` | `#A04A1C` |
+| Speaking (xanh ngọc) | `#DFF1F4` | `#1F6A78` |
+
+Bảng này chỉ dành cho trang Hồ sơ và tiến độ; bảng "Màu kỹ năng" phía trên vẫn dùng ở ExamDetail và các màn khác. Chưa có biến thể chế độ tối riêng cho bốn màu chip mới.
+
 Khối minh họa (bìa khi chưa có ảnh thật): `#BFD8F7` xanh trời · `#F7C4B6` coral nhạt · `#C5CEF5` xanh tím · `#C5DECE` mint. Dùng xoay vòng, hai thẻ cạnh nhau không trùng màu.
 
 ### Tối

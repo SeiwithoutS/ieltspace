@@ -41,7 +41,7 @@ export default function PracticeHistory({ historyGroup = 'LR' }: { historyGroup?
           <h1>Lịch sử luyện tập</h1>
           <p>Xem các bài đã hoàn thành và kết quả đã công bố.</p>
         </div>
-        <PageLink className="learner-study-button" page="StudentHome">Dashboard <span aria-hidden="true">→</span></PageLink>
+        <PageLink className="learner-study-button" page="Profile">Hồ sơ và tiến độ <span aria-hidden="true">→</span></PageLink>
       </header>
       <div className="learner-study-history-toolbar">
         <div className="learner-study-segments learner-study-history-tabs" role="tablist" aria-label="Nhóm kỹ năng">

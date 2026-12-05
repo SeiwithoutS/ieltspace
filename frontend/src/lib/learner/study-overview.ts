@@ -9,6 +9,7 @@ export const resultGroups = { LR: ['LISTENING', 'READING'], WS: ['WRITING', 'SPE
 export type ResultGroup = keyof typeof resultGroups;
 export type DashboardRange = 7 | 30;
 export type LatestBands = Partial<Record<LearnerSkill, { band: number; date: string }>>;
+export type BandAverage = { average: number; count: number; latest: number; previous: number | null };
 export type LearnerDashboard = {
   practice: number;
   flashcards: number;
@@ -16,6 +17,7 @@ export type LearnerDashboard = {
   days: { date: string; practice: number; flashcards: number }[];
   skills: Partial<Record<LearnerSkill, number>>;
   latestBands?: LatestBands;
+  bandAverages?: Partial<Record<LearnerSkill, BandAverage>>;
 };
 
 export type LearnerActivityCalendar = {
@@ -160,5 +162,5 @@ export function useLearningProgress(userId: string) {
     scheduleNext.current?.(data);
   }
 
-  return { ...state, checkIn, retry: () => { setState({ data: null, error: '' }); setRevision(value => value + 1); } };
+  return { ...state, checkIn, reload: () => setRevision(value => value + 1), retry: () => { setState({ data: null, error: '' }); setRevision(value => value + 1); } };
 }

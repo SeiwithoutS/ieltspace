@@ -23,7 +23,6 @@ interface AccountDropdownProps {
 }
 
 const learnerLinks = [
-  { label: "Dashboard", page: "StudentHome", icon: "M4 11l8-7 8 7v9H4z" },
   { label: "Lịch sử luyện tập", page: "PracticeHistory", icon: "M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5m4 0v5l3 2" },
 ];
 
@@ -43,6 +42,13 @@ export default function AccountDropdown({ v, learner = false }: AccountDropdownP
           </div>
         </div>
         <div style={styleOf("height: 1px; background: #E6E4E0; margin: 2px 4px 4px")} /></>}
+        <a role="menuitem" href={learner ? "Profile.dc.html" : "StaffProfile.dc.html"} style={styleOf("display: flex; align-items: center; gap: 12px; height: 42px; padding: 0 12px; border-radius: 10px; color: #352637; font-size: 14px; font-weight: 500; text-decoration: none")}>
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <circle cx="12" cy="8" r="4" />
+            <path d="M4 21a8 8 0 0 1 16 0" />
+          </svg>
+          {" Hồ sơ cá nhân"}
+        </a>
         {learner && learnerLinks.map(({ label, page, icon }) => (
           <a key={page} role="menuitem" href={page + ".dc.html"} style={styleOf('display:flex;align-items:center;gap:12px;height:42px;padding:0 12px;border-radius:10px;color:#352637;font-size:14px;font-weight:500;text-decoration:none')}>
             <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -51,13 +57,6 @@ export default function AccountDropdown({ v, learner = false }: AccountDropdownP
             {label}
           </a>
         ))}
-        <a role="menuitem" href={learner ? "Profile.dc.html" : "StaffProfile.dc.html"} style={styleOf("display: flex; align-items: center; gap: 12px; height: 42px; padding: 0 12px; border-radius: 10px; color: #352637; font-size: 14px; font-weight: 500; text-decoration: none")}>
-          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <circle cx="12" cy="8" r="4" />
-            <path d="M4 21a8 8 0 0 1 16 0" />
-          </svg>
-          {" Hồ sơ cá nhân"}
-        </a>
         <div style={styleOf("display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 6px 6px 12px")}>
           <span style={styleOf("display: flex; align-items: center; gap: 12px; font-size: 14px; font-weight: 500")}>
             <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

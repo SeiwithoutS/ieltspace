@@ -122,7 +122,7 @@ function ResultLR(props: { accent?: string; cheDo?: string; kyNang?: string }) {
                   {"Làm lại"}
                 </a>
                 <PageLink
-                  page="StudentHome"
+                  page="PracticeHistory"
                   className="inline-flex items-center justify-center gap-2 [height:42px] [padding:0_20px] rounded-full [border:1.5px_solid_var(--attempt-line-352637)] box-border [background:var(--attempt-bg-352637)] [color:#FFFFFF] font-semibold [font-size:14px] no-underline whitespace-nowrap"
                 >
                   {"Về lịch sử"}

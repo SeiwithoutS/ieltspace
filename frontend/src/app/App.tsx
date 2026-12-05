@@ -14,15 +14,15 @@ const googleError = new URLSearchParams(location.search).get('auth_error');
 const googleNotice = googleError === 'account_unavailable' ? 'Tài khoản không được phép truy cập hoặc thiếu hồ sơ.' : googleError ? 'Không thể hoàn tất đăng nhập Google. Hãy thử lại.' : '';
 if(googleError) history.replaceState(null,'','/login#Login');
 const initialRoute = location.hash.slice(1);
-const initialContext = /^(Admin|Question)/.test(initialRoute) ? 'AdminHome' : /^Teacher/.test(initialRoute) ? 'TeacherHome' : /^(Student|PracticeHistory|Profile$|MyWS$|Vocab$|Flashcard$)/.test(initialRoute) ? 'StudentHome' : sessionStorage.getItem('ieltspace-context') || 'StudentHome';
+const initialContext = /^(Admin|Question)/.test(initialRoute) ? 'AdminHome' : /^Teacher/.test(initialRoute) ? 'TeacherHome' : /^(Student|PracticeHistory|Profile$|MyWS$|Vocab$|Flashcard$)/.test(initialRoute) ? 'StudentLanding' : sessionStorage.getItem('ieltspace-context') || 'StudentLanding';
 sessionStorage.setItem('ieltspace-context', initialContext);
 (window as any).__dcFrom = initialContext;
-const aliases: Record<string, string> = {AvatarMenu:'Profile', ResultsHistory:'PracticeHistory', QTPractice:'PracticeListening', PracticeLibrary:'PracticeListening', PracticeWS:'PracticeWriting', AdminContent:'AdminSamples'};
+const aliases: Record<string, string> = {AvatarMenu:'Profile', ResultsHistory:'PracticeHistory', QTPractice:'PracticeListening', PracticeLibrary:'PracticeListening', PracticeWS:'PracticeWriting', AdminContent:'AdminSamples', StudentHome:'Profile'};
 const publicSamplePages: readonly PageName[] = ["SampleLibrary", "SampleWriting", "SampleSpeaking"];
 const publicLibraryPages: readonly PageName[] = [
  ...publicSamplePages, "FullTests", "ExamDetail", "PracticeHub", "PracticeListening", "PracticeReading", "PracticeWriting", "PracticeSpeaking", "PracticeLibrary", "PracticeWS", "Vocab",
 ];
-const learnerStudyPages: readonly PageName[] = ['Profile', 'Flashcard', 'StudentLanding', 'StudentHome', 'PracticeHistory', 'MyWS', 'StudentAttemptDone', 'ResultWS'];
+const learnerStudyPages: readonly PageName[] = ['Profile', 'Flashcard', 'StudentLanding', 'PracticeHistory', 'MyWS', 'StudentAttemptDone', 'ResultWS'];
 function resolve(name: string): PageName { name=name.split('?')[0]; return (aliases[name] || name) in pages ? (aliases[name] || name) as PageName : 'Main'; }
 export default function App() {
  const auth=useAuth();
@@ -55,7 +55,7 @@ export default function App() {
  const [revision, setRevision] = useState(0);
  const [menu, setMenu] = useState<HTMLElement | null>(null);
  useEffect(() => {
-  let context = sessionStorage.getItem('ieltspace-context') || (/^Admin|^Question/.test(page) ? 'AdminHome' : /^Teacher/.test(page) ? 'TeacherHome' : 'StudentHome'), previous = page;
+  let context = sessionStorage.getItem('ieltspace-context') || (/^Admin|^Question/.test(page) ? 'AdminHome' : /^Teacher/.test(page) ? 'TeacherHome' : 'StudentLanding'), previous = page;
   let acceptedHash = location.hash;
   let restoring = false;
   const historyIndex = (): number | undefined => {
@@ -66,7 +66,7 @@ export default function App() {
   history.replaceState({ ...history.state, ieltspaceRouteIndex: acceptedIndex }, "");
   (window as any).__dcFrom = context;
   const go = (name: string) => { const next = resolve(name); (window as any).__dcFrom = /^(Notifications|StaffProfile)$/.test(next) ? context : previous;
-   if (/^(Admin|Question)/.test(next)) context = 'AdminHome'; else if (/^Teacher/.test(next)) context = 'TeacherHome'; else if (!/^(Notifications|StaffProfile|Main|Login|Register|ForgotPassword|CheckEmail|ResetPassword)$/.test(next)) context = 'StudentHome';
+   if (/^(Admin|Question)/.test(next)) context = 'AdminHome'; else if (/^Teacher/.test(next)) context = 'TeacherHome'; else if (!/^(Notifications|StaffProfile|Main|Login|Register|ForgotPassword|CheckEmail|ResetPassword)$/.test(next)) context = 'StudentLanding';
    acceptedHash = location.hash;
    setRouteHash(acceptedHash);
    sessionStorage.setItem('ieltspace-context',context); previous = next; setMenu(null); setPage(next); window.scrollTo(0,0);

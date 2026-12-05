@@ -265,13 +265,21 @@ test('Study goals, Flashcard sessions and check-ins persist with independent pro
     const higherListening = await saveScore(learner, listening, 'FULL_SKILL', 'COMPLETED', 9, null);
     await db.query(`UPDATE public.skill_attempts SET completed_at=now() - interval '1 hour' WHERE id=$1`, [higherListening]);
     await saveScore(learner, listening, 'FULL_SKILL', 'COMPLETED', 6, null);
-    const bandWeek = (await call('/dashboard')).body.latestBands;
-    const bandMonth = (await call('/dashboard', 'get', {}, learner, { days: '30' })).body.latestBands;
+    const recentDashboard = (await call('/dashboard')).body;
+    const longerDashboard = (await call('/dashboard', 'get', {}, learner, { days: '30' })).body;
+    const bandWeek = recentDashboard.latestBands;
+    const bandMonth = longerDashboard.latestBands;
     assert.equal(bandWeek.LISTENING.band, 6, 'Latest band takes precedence over the highest band');
     assert.equal(bandWeek.WRITING.date, progress.today, 'Date of publication determines the range for Writing');
     assert.equal(bandWeek.READING, undefined);
     assert.equal(bandMonth.READING.band, 8);
     assert.equal(bandMonth.SPEAKING, undefined, 'Unpublished grades never reach the dashboard');
+    assert.deepEqual(recentDashboard.bandAverages, {
+      LISTENING: { average: 5, count: 3, latest: 6, previous: 0 },
+      READING: { average: 8, count: 1, latest: 8, previous: null },
+      WRITING: { average: 7.5, count: 1, latest: 7.5, previous: null },
+    });
+    assert.deepEqual(longerDashboard.bandAverages, recentDashboard.bandAverages);
 
     const partialWriting = await saveScore(learner, writing, 'FULL_SKILL', 'COMPLETED', 8.5, null);
     await db.query(`UPDATE public.skill_attempts SET mode='PRACTICE' WHERE id=$1`, [partialWriting]);
@@ -288,7 +296,9 @@ test('Study goals, Flashcard sessions and check-ins persist with independent pro
       [randomUUID(), fullExamId, listening, randomUUID(), reading]);
     const progressAfter = (await call('/progress')).body;
     assert.equal(progressAfter.todayGoalSessions, progressBefore.todayGoalSessions + 1);
-    assert.equal((await call('/dashboard')).body.latestBands.WRITING.band, 7.5);
+    const dashboardAfterPractice = (await call('/dashboard')).body;
+    assert.equal(dashboardAfterPractice.latestBands.WRITING.band, 7.5);
+    assert.deepEqual(dashboardAfterPractice.bandAverages.WRITING, recentDashboard.bandAverages.WRITING);
     assert.ok((await call('/results', 'get', {}, learner, { kind: 'band', skill: 'WRITING' })).body.items
       .some(row => row.id === partialWriting && row.band === 8.5));
 

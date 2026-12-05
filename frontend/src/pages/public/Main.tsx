@@ -1,13 +1,24 @@
 import LearnerHeader from "../../components/navigation/LearnerHeader";
 import FeaturedSamples from "../../components/samples/FeaturedSamples";
-import GuestPracticeSection from "./GuestPracticeSection";
+import GuestPracticeSection, { useGuestPractice } from "./GuestPracticeSection";
+import { LatestExamSets, LatestVocabulary } from "../learner/LandingCatalog";
+import type { PracticeItem } from "../../lib/exams/exam-catalog";
 import { useAuth } from "../../lib/auth/auth";
 import { supportDestination } from "../../lib/reports/support-navigation";
 import { styleOf, cssText, getAccentColors } from "../../lib/shared/styles";
 
+function countPublishedTests(items: PracticeItem[] | null | undefined) {
+  return items ? new Set(items.map(item => item.examSkillId)).size : "—";
+}
+
 export default function Main({ accent }: { accent?: string }) {
   const { user } = useAuth();
   const v = getAccentColors(accent);
+  const listening = useGuestPractice("LISTENING");
+  const reading = useGuestPractice("READING");
+  const writing = useGuestPractice("WRITING");
+  const speaking = useGuestPractice("SPEAKING");
+  const listeningCount = countPublishedTests(listening.items);
   return (
     <>
       {"\n"}
@@ -183,7 +194,7 @@ export default function Main({ accent }: { accent?: string }) {
                     "margin-top: auto; padding-top: 8px; font-size: 13px; font-weight: 600; color: #2A55B8",
                   )}
                 >
-                  {"128 đề"}
+                  {listeningCount} đề
                 </span>
                 {"\n"}
               </a>
@@ -235,7 +246,7 @@ export default function Main({ accent }: { accent?: string }) {
                     "margin-top: auto; padding-top: 8px; font-size: 13px; font-weight: 600; color: #2E6A48",
                   )}
                 >
-                  {"142 đề"}
+                  {countPublishedTests(reading.items)} đề
                 </span>
                 {"\n"}
               </a>
@@ -283,7 +294,7 @@ export default function Main({ accent }: { accent?: string }) {
                     "margin-top: auto; padding-top: 8px; font-size: 13px; font-weight: 600; color: #7A5A0E",
                   )}
                 >
-                  {"96 đề"}
+                  {countPublishedTests(writing.items)} đề
                 </span>
                 {"\n"}
               </a>
@@ -340,7 +351,7 @@ export default function Main({ accent }: { accent?: string }) {
                     "margin-top: auto; padding-top: 8px; font-size: 13px; font-weight: 600; color: #5543B0",
                   )}
                 >
-                  {"74 đề"}
+                  {countPublishedTests(speaking.items)} đề
                 </span>
                 {"\n"}
               </a>
@@ -456,7 +467,7 @@ export default function Main({ accent }: { accent?: string }) {
                   "font-size: 40px; font-weight: 700; line-height: 1.1; font-family: 'IBM Plex Mono', ui-monospace, monospace; letter-spacing: -0.015em",
                 )}
               >
-                {"128+"}
+                {listeningCount}
               </div>
               <div
                 style={styleOf(
@@ -530,608 +541,14 @@ export default function Main({ accent }: { accent?: string }) {
         </section>
         {"\n\n"}
         {"\n"}
-        <section
-          id={"bo-de"}
-          style={styleOf(
-            "max-width: 1200px; margin: 0 auto; padding: 36px 24px",
-          )}
-        >
-          {"\n"}
-          <div
-            style={styleOf(
-              "display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 24px",
-            )}
-          >
-            {"\n"}
-            <div>
-              {"\n"}
-              <h2
-                style={styleOf(
-                  "margin: 0; font-size: 28px; line-height: 1.25; letter-spacing: -0.015em; font-family: 'IBM Plex Serif', Georgia, serif; letter-spacing: -0.015em",
-                )}
-              >
-                {"Bộ đề mới nhất"}
-              </h2>
-              {"\n"}
-              <p style={styleOf("margin: 4px 0 0; color: #706473")}>
-                {
-                  "Mỗi bộ gồm nhiều đề đủ 4 kỹ năng, làm trọn đề hoặc từng kỹ năng."
-                }
-              </p>
-              {"\n"}
-            </div>
-            {"\n"}
-            <a
-              href={"#dang-ky"}
-              style={styleOf(
-                "display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 15px; color: #352637; text-decoration: none",
-              )}
-            >
-              {"Xem thêm "}
-              <svg
-                width={"16"}
-                height={"16"}
-                viewBox={"0 0 24 24"}
-                fill={"none"}
-                stroke={"currentColor"}
-                strokeWidth={"2.2"}
-                strokeLinecap={"round"}
-                strokeLinejoin={"round"}
-              >
-                <path d={"M9 6l6 6-6 6"}></path>
-              </svg>
-            </a>
-            {"\n"}
-          </div>
-          {"\n"}
-          <div
-            style={styleOf(
-              "display: flex; gap: 28px 20px; overflow-x: auto; scroll-snap-type: x proximity; padding: 4px 4px 12px; margin: -4px",
-            )}
-          >
-            {"\n"}
-            <div
-              style={styleOf(
-                "flex: 1 0 240px; scroll-snap-align: start; min-width: 0; display: flex; flex-direction: column; gap: 12px; padding: 12px 12px 16px; border: 1.5px solid #D6D4D0; border-radius: 22px; background: #FFFFFF; color: #352637; text-decoration: none; box-shadow: 0 1px 2px rgba(53, 38, 55, 0.04), 0 6px 16px rgba(53, 38, 55, 0.07)",
-              )}
-            >
-              {"\n"}
-              <div
-                style={styleOf(
-                  "aspect-ratio: 3 / 2; max-width: 100%; border-radius: 12px; overflow: hidden; background: #BFD8F7",
-                )}
-              ></div>
-              {"\n"}
-              <div
-                style={styleOf(
-                  "font-size: 18px; font-weight: 600; line-height: 1.35; letter-spacing: -0.01em; padding: 4px 8px 0",
-                )}
-              >
-                {"Mock Test 2026 Vol 4"}
-              </div>
-              {"\n"}
-              <div
-                style={styleOf(
-                  "display: flex; align-items: center; gap: 8px; padding: 0 8px; font-size: 14px; color: #706473",
-                )}
-              >
-                <span>{"6 bài test"}</span>
-                <span
-                  aria-hidden={"true"}
-                  style={styleOf(
-                    "width: 4px; height: 4px; border-radius: 50%; background: #B3A9B5",
-                  )}
-                ></span>
-                <span>{"12.4K lượt làm bài"}</span>
-              </div>
-              <div
-                style={styleOf(
-                  "font-size: 14px; line-height: 1.5; color: #706473; padding: 0 8px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden",
-                )}
-              >
-                {
-                  "6 đề Listening, Reading, Writing, Speaking theo format thi trên máy"
-                }
-              </div>
-              {"\n"}
-              <a
-                href={"#dang-ky"}
-                style={styleOf(
-                  "margin-top: auto; padding: 4px 8px 0; display: flex; align-items: center; gap: 4px; font-weight: 600; font-size: 15px; color: #2963CC; text-decoration: none",
-                )}
-              >
-                {"Xem bài test "}
-                <svg
-                  width={"16"}
-                  height={"16"}
-                  viewBox={"0 0 24 24"}
-                  fill={"none"}
-                  stroke={"currentColor"}
-                  strokeWidth={"2.2"}
-                  strokeLinecap={"round"}
-                  strokeLinejoin={"round"}
-                >
-                  <path d={"M9 6l6 6-6 6"}></path>
-                </svg>
-              </a>
-              {"\n"}
-            </div>
-            {"\n"}
-            <div
-              style={styleOf(
-                "flex: 1 0 240px; scroll-snap-align: start; min-width: 0; display: flex; flex-direction: column; gap: 12px; padding: 12px 12px 16px; border: 1.5px solid #D6D4D0; border-radius: 22px; background: #FFFFFF; color: #352637; text-decoration: none; box-shadow: 0 1px 2px rgba(53, 38, 55, 0.04), 0 6px 16px rgba(53, 38, 55, 0.07)",
-              )}
-            >
-              {"\n"}
-              <div
-                style={styleOf(
-                  "aspect-ratio: 3 / 2; max-width: 100%; border-radius: 12px; overflow: hidden; background: #F7C4B6",
-                )}
-              ></div>
-              {"\n"}
-              <div
-                style={styleOf(
-                  "font-size: 18px; font-weight: 600; line-height: 1.35; letter-spacing: -0.01em; padding: 4px 8px 0",
-                )}
-              >
-                {"Actual Test Quý 2/2026"}
-              </div>
-              {"\n"}
-              <div
-                style={styleOf(
-                  "display: flex; align-items: center; gap: 8px; padding: 0 8px; font-size: 14px; color: #706473",
-                )}
-              >
-                <span>{"8 bài test"}</span>
-                <span
-                  aria-hidden={"true"}
-                  style={styleOf(
-                    "width: 4px; height: 4px; border-radius: 50%; background: #B3A9B5",
-                  )}
-                ></span>
-                <span>{"21.0K lượt làm bài"}</span>
-              </div>
-              <div
-                style={styleOf(
-                  "font-size: 14px; line-height: 1.5; color: #706473; padding: 0 8px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden",
-                )}
-              >
-                {"Tổng hợp từ các kỳ thi tháng 4 đến tháng 6/2026"}
-              </div>
-              {"\n"}
-              <a
-                href={"#dang-ky"}
-                style={styleOf(
-                  "margin-top: auto; padding: 4px 8px 0; display: flex; align-items: center; gap: 4px; font-weight: 600; font-size: 15px; color: #2963CC; text-decoration: none",
-                )}
-              >
-                {"Xem bài test "}
-                <svg
-                  width={"16"}
-                  height={"16"}
-                  viewBox={"0 0 24 24"}
-                  fill={"none"}
-                  stroke={"currentColor"}
-                  strokeWidth={"2.2"}
-                  strokeLinecap={"round"}
-                  strokeLinejoin={"round"}
-                >
-                  <path d={"M9 6l6 6-6 6"}></path>
-                </svg>
-              </a>
-              {"\n"}
-            </div>
-            {"\n"}
-            <div
-              style={styleOf(
-                "flex: 1 0 240px; scroll-snap-align: start; min-width: 0; display: flex; flex-direction: column; gap: 12px; padding: 12px 12px 16px; border: 1.5px solid #D6D4D0; border-radius: 22px; background: #FFFFFF; color: #352637; text-decoration: none; box-shadow: 0 1px 2px rgba(53, 38, 55, 0.04), 0 6px 16px rgba(53, 38, 55, 0.07)",
-              )}
-            >
-              {"\n"}
-              <div
-                style={styleOf(
-                  "aspect-ratio: 3 / 2; max-width: 100%; border-radius: 12px; overflow: hidden; background: #C5CEF5",
-                )}
-              ></div>
-              {"\n"}
-              <div
-                style={styleOf(
-                  "font-size: 18px; font-weight: 600; line-height: 1.35; letter-spacing: -0.01em; padding: 4px 8px 0",
-                )}
-              >
-                {"Speaking Forecast T9–T12/2026"}
-              </div>
-              {"\n"}
-              <div
-                style={styleOf(
-                  "display: flex; align-items: center; gap: 8px; padding: 0 8px; font-size: 14px; color: #706473",
-                )}
-              >
-                <span>{"42 bài test"}</span>
-                <span
-                  aria-hidden={"true"}
-                  style={styleOf(
-                    "width: 4px; height: 4px; border-radius: 50%; background: #B3A9B5",
-                  )}
-                ></span>
-                <span>{"18.7K lượt làm bài"}</span>
-              </div>
-              <div
-                style={styleOf(
-                  "font-size: 14px; line-height: 1.5; color: #706473; padding: 0 8px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden",
-                )}
-              >
-                {"Chủ đề Part 1, 2, 3 dự đoán cho quý cuối năm"}
-              </div>
-              {"\n"}
-              <a
-                href={"#dang-ky"}
-                style={styleOf(
-                  "margin-top: auto; padding: 4px 8px 0; display: flex; align-items: center; gap: 4px; font-weight: 600; font-size: 15px; color: #2963CC; text-decoration: none",
-                )}
-              >
-                {"Xem bài test "}
-                <svg
-                  width={"16"}
-                  height={"16"}
-                  viewBox={"0 0 24 24"}
-                  fill={"none"}
-                  stroke={"currentColor"}
-                  strokeWidth={"2.2"}
-                  strokeLinecap={"round"}
-                  strokeLinejoin={"round"}
-                >
-                  <path d={"M9 6l6 6-6 6"}></path>
-                </svg>
-              </a>
-              {"\n"}
-            </div>
-            {"\n"}
-            <div
-              style={styleOf(
-                "flex: 1 0 240px; scroll-snap-align: start; min-width: 0; display: flex; flex-direction: column; gap: 12px; padding: 12px 12px 16px; border: 1.5px solid #D6D4D0; border-radius: 22px; background: #FFFFFF; color: #352637; text-decoration: none; box-shadow: 0 1px 2px rgba(53, 38, 55, 0.04), 0 6px 16px rgba(53, 38, 55, 0.07)",
-              )}
-            >
-              {"\n"}
-              <div
-                style={styleOf(
-                  "aspect-ratio: 3 / 2; max-width: 100%; border-radius: 12px; overflow: hidden; background: #C5DECE",
-                )}
-              ></div>
-              {"\n"}
-              <div
-                style={styleOf(
-                  "font-size: 18px; font-weight: 600; line-height: 1.35; letter-spacing: -0.01em; padding: 4px 8px 0",
-                )}
-              >
-                {"Academic Reading Pack 05"}
-              </div>
-              {"\n"}
-              <div
-                style={styleOf(
-                  "display: flex; align-items: center; gap: 8px; padding: 0 8px; font-size: 14px; color: #706473",
-                )}
-              >
-                <span>{"12 bài test"}</span>
-                <span
-                  aria-hidden={"true"}
-                  style={styleOf(
-                    "width: 4px; height: 4px; border-radius: 50%; background: #B3A9B5",
-                  )}
-                ></span>
-                <span>{"9.3K lượt làm bài"}</span>
-              </div>
-              <div
-                style={styleOf(
-                  "font-size: 14px; line-height: 1.5; color: #706473; padding: 0 8px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden",
-                )}
-              >
-                {"Passage luyện theo dạng câu hỏi, có lời giải từng câu"}
-              </div>
-              {"\n"}
-              <a
-                href={"#dang-ky"}
-                style={styleOf(
-                  "margin-top: auto; padding: 4px 8px 0; display: flex; align-items: center; gap: 4px; font-weight: 600; font-size: 15px; color: #2963CC; text-decoration: none",
-                )}
-              >
-                {"Xem bài test "}
-                <svg
-                  width={"16"}
-                  height={"16"}
-                  viewBox={"0 0 24 24"}
-                  fill={"none"}
-                  stroke={"currentColor"}
-                  strokeWidth={"2.2"}
-                  strokeLinecap={"round"}
-                  strokeLinejoin={"round"}
-                >
-                  <path d={"M9 6l6 6-6 6"}></path>
-                </svg>
-              </a>
-              {"\n"}
-            </div>
-            {"\n"}
-          </div>
-          {"\n"}
-        </section>
+        <LatestExamSets />
         {"\n\n"}
         {"\n"}
-        <GuestPracticeSection skill="READING" accent={v.accent} />
-        <GuestPracticeSection skill="LISTENING" accent={v.accent} />
+        <GuestPracticeSection skill="READING" accent={v.accent} catalog={reading} />
+        <GuestPracticeSection skill="LISTENING" accent={v.accent} catalog={listening} />
         {"\n\n"}
         {"\n"}
-        <section
-          id={"tu-vung"}
-          style={styleOf(
-            "max-width: 1200px; margin: 0 auto; padding: 36px 24px",
-          )}
-        >
-          {"\n"}
-          <div
-            style={styleOf(
-              "display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 24px",
-            )}
-          >
-            {"\n"}
-            <div>
-              {"\n"}
-              <h2
-                style={styleOf(
-                  "margin: 0; font-size: 28px; line-height: 1.25; letter-spacing: -0.015em; font-family: 'IBM Plex Serif', Georgia, serif; letter-spacing: -0.015em",
-                )}
-              >
-                {"Từ vựng mới"}
-              </h2>
-              {"\n"}
-              <p style={styleOf("margin: 4px 0 0; color: #706473")}>
-                {"Từ học thuật theo chủ đề hay gặp trong đề thi gần đây."}
-              </p>
-              {"\n"}
-            </div>
-            {"\n"}
-            <a
-              href="#Vocab"
-              style={styleOf(
-                "display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 15px; color: #352637; text-decoration: none",
-              )}
-            >
-              {"Xem thêm "}
-              <svg
-                width={"16"}
-                height={"16"}
-                viewBox={"0 0 24 24"}
-                fill={"none"}
-                stroke={"currentColor"}
-                strokeWidth={"2.2"}
-                strokeLinecap={"round"}
-                strokeLinejoin={"round"}
-              >
-                <path d={"M9 6l6 6-6 6"}></path>
-              </svg>
-            </a>
-            {"\n"}
-          </div>
-          {"\n"}
-          <div
-            style={styleOf(
-              "display: flex; gap: 16px; overflow-x: auto; scroll-snap-type: x proximity; padding: 4px 4px 12px; margin: -4px",
-            )}
-          >
-            {"\n"}
-            <div
-              style={styleOf(
-                "flex: 1 0 240px; scroll-snap-align: start; display: flex; flex-direction: column; gap: 6px; padding: 18px; border: 1.5px solid #D6D4D0; border-radius: 22px; background: #FFFFFF; box-shadow: 0 1px 2px rgba(53, 38, 55, 0.04), 0 6px 16px rgba(53, 38, 55, 0.07)",
-              )}
-            >
-              {"\n"}
-              <div
-                style={styleOf(
-                  "display: flex; justify-content: space-between; align-items: center",
-                )}
-              >
-                <span
-                  style={styleOf(
-                    "font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #706473",
-                  )}
-                >
-                  {"Environment"}
-                </span>
-                <button
-                  type={"button"}
-                  aria-label={"Lưu từ"}
-                  style={styleOf(
-                    "width: 36px; height: 36px; border-radius: 10px; border: 1.5px solid #D6D4D0; background: #FFFFFF; color: #352637; display: flex; align-items: center; justify-content: center",
-                  )}
-                >
-                  <svg
-                    width={"17"}
-                    height={"17"}
-                    viewBox={"0 0 24 24"}
-                    fill={"none"}
-                    stroke={"currentColor"}
-                    strokeWidth={"2"}
-                    strokeLinejoin={"round"}
-                  >
-                    <path
-                      d={
-                        "M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"
-                      }
-                    ></path>
-                  </svg>
-                </button>
-              </div>
-              {"\n"}
-              <div
-                style={styleOf(
-                  "font-size: 22px; font-weight: 700; margin-top: 6px; font-family: 'IBM Plex Serif', Georgia, serif; letter-spacing: -0.015em",
-                )}
-              >
-                {"mitigate"}
-              </div>
-              {"\n"}
-              <div style={styleOf("font-size: 13px; color: #706473")}>
-                {"/ˈmɪt.ɪ.ɡeɪt/ · "}
-                <i>{"v"}</i>
-              </div>
-              {"\n"}
-              <div style={styleOf("font-weight: 600")}>
-                {"giảm nhẹ, làm dịu"}
-              </div>
-              {"\n"}
-              <div
-                style={styleOf(
-                  "font-size: 13px; color: #706473; background: #F6F4EF; border-radius: 10px; padding: 10px 12px; margin-top: 8px",
-                )}
-              >
-                {"Planting trees can mitigate the effects of urban heat."}
-              </div>
-              {"\n"}
-            </div>
-            {"\n"}
-            <div
-              style={styleOf(
-                "flex: 1 0 240px; scroll-snap-align: start; display: flex; flex-direction: column; gap: 6px; padding: 18px; border: 1.5px solid #D6D4D0; border-radius: 22px; background: #FFFFFF; box-shadow: 0 1px 2px rgba(53, 38, 55, 0.04), 0 6px 16px rgba(53, 38, 55, 0.07)",
-              )}
-            >
-              {"\n"}
-              <div
-                style={styleOf(
-                  "display: flex; justify-content: space-between; align-items: center",
-                )}
-              >
-                <span
-                  style={styleOf(
-                    "font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #706473",
-                  )}
-                >
-                  {"Society"}
-                </span>
-                <button
-                  type={"button"}
-                  aria-label={"Lưu từ"}
-                  style={styleOf(
-                    "width: 36px; height: 36px; border-radius: 10px; border: 1.5px solid #D6D4D0; background: #FFFFFF; color: #352637; display: flex; align-items: center; justify-content: center",
-                  )}
-                >
-                  <svg
-                    width={"17"}
-                    height={"17"}
-                    viewBox={"0 0 24 24"}
-                    fill={"none"}
-                    stroke={"currentColor"}
-                    strokeWidth={"2"}
-                    strokeLinejoin={"round"}
-                  >
-                    <path
-                      d={
-                        "M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"
-                      }
-                    ></path>
-                  </svg>
-                </button>
-              </div>
-              {"\n"}
-              <div
-                style={styleOf(
-                  "font-size: 22px; font-weight: 700; margin-top: 6px; font-family: 'IBM Plex Serif', Georgia, serif; letter-spacing: -0.015em",
-                )}
-              >
-                {"disproportionate"}
-              </div>
-              {"\n"}
-              <div style={styleOf("font-size: 13px; color: #706473")}>
-                {"/ˌdɪs.prəˈpɔː.ʃən.ət/ · "}
-                <i>{"adj"}</i>
-              </div>
-              {"\n"}
-              <div style={styleOf("font-weight: 600")}>
-                {"không cân xứng"}
-              </div>
-              {"\n"}
-              <div
-                style={styleOf(
-                  "font-size: 13px; color: #706473; background: #F6F4EF; border-radius: 10px; padding: 10px 12px; margin-top: 8px",
-                )}
-              >
-                {
-                  "Low-income families spend a disproportionate share on rent."
-                }
-              </div>
-              {"\n"}
-            </div>
-            {"\n"}
-            <div
-              style={styleOf(
-                "flex: 1 0 240px; scroll-snap-align: start; display: flex; flex-direction: column; gap: 6px; padding: 18px; border: 1.5px solid #D6D4D0; border-radius: 22px; background: #FFFFFF; box-shadow: 0 1px 2px rgba(53, 38, 55, 0.04), 0 6px 16px rgba(53, 38, 55, 0.07)",
-              )}
-            >
-              {"\n"}
-              <div
-                style={styleOf(
-                  "display: flex; justify-content: space-between; align-items: center",
-                )}
-              >
-                <span
-                  style={styleOf(
-                    "font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #706473",
-                  )}
-                >
-                  {"Urban life"}
-                </span>
-                <button
-                  type={"button"}
-                  aria-label={"Lưu từ"}
-                  style={styleOf(
-                    "width: 36px; height: 36px; border-radius: 10px; border: 1.5px solid #D6D4D0; background: #FFFFFF; color: #352637; display: flex; align-items: center; justify-content: center",
-                  )}
-                >
-                  <svg
-                    width={"17"}
-                    height={"17"}
-                    viewBox={"0 0 24 24"}
-                    fill={"none"}
-                    stroke={"currentColor"}
-                    strokeWidth={"2"}
-                    strokeLinejoin={"round"}
-                  >
-                    <path
-                      d={
-                        "M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"
-                      }
-                    ></path>
-                  </svg>
-                </button>
-              </div>
-              {"\n"}
-              <div
-                style={styleOf(
-                  "font-size: 22px; font-weight: 700; margin-top: 6px; font-family: 'IBM Plex Serif', Georgia, serif; letter-spacing: -0.015em",
-                )}
-              >
-                {"infrastructure"}
-              </div>
-              {"\n"}
-              <div style={styleOf("font-size: 13px; color: #706473")}>
-                {"/ˈɪn.frəˌstrʌk.tʃər/ · "}
-                <i>{"n"}</i>
-              </div>
-              {"\n"}
-              <div style={styleOf("font-weight: 600")}>{"cơ sở hạ tầng"}</div>
-              {"\n"}
-              <div
-                style={styleOf(
-                  "font-size: 13px; color: #706473; background: #F6F4EF; border-radius: 10px; padding: 10px 12px; margin-top: 8px",
-                )}
-              >
-                {"Rural areas still lack basic digital infrastructure."}
-              </div>
-              {"\n"}
-            </div>
-            {"\n"}
-          </div>
-          {"\n"}
-        </section>
+        <LatestVocabulary guest />
         {"\n\n"}
         {"\n"}
         <section

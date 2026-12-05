@@ -4,8 +4,7 @@ import { getStorageClient, removeObjects } from './supabase-storage.js';
 import { r2Bucket, r2Configured, R2StorageError } from './r2-storage.js';
 
 const avatars = r2Bucket(env.R2_AVATAR_BUCKET);
-const writeToR2 = env.AVATAR_STORAGE_PROVIDER === 'r2' || (env.AVATAR_STORAGE_PROVIDER === 'auto' && r2Configured);
-export const avatarMaxMiB = writeToR2 ? 5 : 2;
+export const avatarMaxMiB = 5;
 const r2Prefix = 'r2:';
 
 function supabaseBucket() {
@@ -19,22 +18,15 @@ export function ownedAvatarReference(reference: string | null, userId: string) {
 }
 
 export async function putAvatar(key: string, bytes: Buffer, contentType: string) {
-  if (writeToR2) {
-    try {
-      await avatars.put(key, bytes, contentType);
-      return `${r2Prefix}${key}`;
-    } catch (error) {
-      await removeAvatar(`${r2Prefix}${key}`);
-      if (error instanceof R2StorageError) throw new HttpError(503, 'AVATAR_UPLOAD_FAILED', 'Chưa thể lưu ảnh đại diện. Vui lòng thử lại.');
-      throw error;
-    }
+  const reference = `${r2Prefix}${key}`;
+  try {
+    await avatars.put(key, bytes, contentType);
+    return reference;
+  } catch (error) {
+    if (r2Configured) await removeAvatar(reference);
+    if (error instanceof R2StorageError) throw new HttpError(503, 'AVATAR_UPLOAD_FAILED', 'Chưa thể lưu ảnh đại diện. Vui lòng thử lại.');
+    throw error;
   }
-  const { error } = await supabaseBucket().upload(key, bytes, { contentType, upsert: false });
-  if (error) {
-    console.warn('Supabase avatar upload failed', { bucket: env.STORAGE_BUCKET_AVATARS, message: error.message });
-    throw new HttpError(503, 'AVATAR_UPLOAD_FAILED', 'Chưa thể lưu ảnh đại diện. Vui lòng thử lại.');
-  }
-  return key;
 }
 
 export async function signAvatar(reference: string) {

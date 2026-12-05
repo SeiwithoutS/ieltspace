@@ -10,7 +10,7 @@ Các dòng là backlog đề xuất; cột “Xong khi” là điều kiện ngh
 | EXAM, QLBD, WSE, LRE, GQ, CT, RT | Xong; riêng CT-15 là backlog |
 | ATT, SPK, WS, CREDIT, GRADE, USER | Đã nối; SPK-18 (kiểm tay trên DB thật) còn mở |
 | IMPORT-01..06 và nút Nhập xlsx đề thi | Đã nối ghi nguyên tử, chống gửi lặp và kiểm asset tham chiếu cho bốn kỹ năng. Đã kiểm PostgreSQL cục bộ. Mẫu Excel hiện tải media mới qua editor. Cần SQL 29 trước khi triển khai. |
-| Trang giới thiệu cho Khách (`Main.tsx`) | **Chưa nối API** |
+| Trang giới thiệu cho Khách (`Main.tsx`) | Đã đọc bộ đề, các kỹ năng, từ vựng mới và bài mẫu từ API công khai. |
 | AI tạo đề từ tài liệu | **Chưa làm**, chỉ có [plan](PLAN_AI_TAO_DE_TU_TAI_LIEU.md) |
 
 Chi tiết xem [báo cáo 28/11](PROGRESS/2026-11-28-tong-hop.md).

@@ -27,7 +27,7 @@ Base URL local là `http://localhost:3001/api`. Bảng dưới dùng đường d
 | Method và đường dẫn | Đầu vào | Thành công và lỗi cần xử lý |
 |---|---|---|
 | PATCH /auth/me | `{ displayName }`, 2–100 ký tự sau trim | 200 `{ user }`. 400 tên hoặc trường không hợp lệ. |
-| GET /auth/me/avatar-options | Không có | 200 `{ maxBytes }`. 5 MiB khi ghi lên R2, 2 MiB khi ghi lên Supabase Storage. |
+| GET /auth/me/avatar-options | Không có | 200 `{ maxBytes }`. Giới hạn cố định 5 MiB. |
 | PUT /auth/me/avatar | Body nhị phân JPG/PNG, giới hạn theo `avatar-options` | 200 `{ user }`. 413 quá dung lượng, 415 sai định dạng, 503 lỗi Storage. |
 | GET /auth/me/avatar | Không có | 200 `{ url }`, `null` nếu chưa có ảnh của ứng dụng. URL ký hết hạn sau 5 phút. |
 | DELETE /auth/me/avatar | Không có | 200 `{ user }`, đã gỡ ảnh. |
@@ -38,7 +38,9 @@ Base URL local là `http://localhost:3001/api`. Bảng dưới dùng đường d
 | POST /auth/me/authenticator/enroll | Quản lý đang hoạt động, đã đổi mật khẩu tạm nếu có | 201 `{ factorId, qrCode }`. Mã QR là ảnh chỉ hiện trong lúc thiết lập. |
 | POST /auth/me/authenticator/verify | `{ factorId, code }`, mã TOTP 6 số từ ứng dụng đã quét QR | 200 `{ user, session }` và cập nhật cookie phiên sau khi bật TOTP. |
 
-Backend giữ bucket avatar riêng tư. `AVATAR_STORAGE_PROVIDER=auto` dùng R2 cho ảnh mới nếu có `R2_ENDPOINT`, `R2_ACCESS_KEY_ID` và `R2_SECRET_ACCESS_KEY`. Khi chưa cấu hình R2, ảnh mới dùng Supabase Storage và `STORAGE_BUCKET_AVATARS`. `users.avatar_url` giữ khóa đối tượng. Khóa R2 có tiền tố `r2:` để đọc/xóa đúng kho. Giữ cấu hình cũ khi còn ảnh tham chiếu đến kho đó. Tài khoản Google dùng template khôi phục và trang `/reset-password` hiện có. Sau khi đổi mật khẩu, backend yêu cầu thu hồi refresh session toàn cục. Access token cũ có thể còn hiệu lực đến khi hết hạn theo D11.
+Backend lưu mọi avatar mới vào bucket R2 riêng tư `R2_AVATAR_BUCKET`. Cần cấu hình đủ `R2_ENDPOINT`, `R2_ACCESS_KEY_ID` và `R2_SECRET_ACCESS_KEY` để upload. Khi R2 chưa được cấu hình hoặc ghi thất bại, upload trả `503 AVATAR_UPLOAD_FAILED` và hồ sơ giữ ảnh hiện tại. Giá trị `users.avatar_url` bắt đầu bằng `r2:` với ảnh trong R2. Khóa cũ không có tiền tố vẫn dùng `STORAGE_BUCKET_AVATARS` để đọc và dọn ảnh trong Supabase Storage.
+
+Tài khoản Google dùng template khôi phục và trang `/reset-password` hiện có. Sau khi đổi mật khẩu, backend yêu cầu thu hồi refresh session toàn cục. Access token cũ có thể còn hiệu lực đến khi hết hạn theo D11.
 
 ### Mục tiêu và Flashcard người học
 
@@ -199,7 +201,7 @@ Bản nháp lưu `vocab-image:<uuid>` cho ảnh từ và ảnh bìa trên R2. Da
 
 ## Từ vựng mới
 
-Trang chủ Người học dùng `GET /api/vocabulary/sets/recent`. API công khai trả tối đa ba từ mới nhất theo thời điểm tạo từ trong các bộ đang công bố. Mỗi phần tử trong `items` gồm `setId`, `setTitle` và `word` theo định dạng từ công khai hiện có.
+Trang chủ Người học và trang giới thiệu Khách dùng `GET /api/vocabulary/sets/recent`. API công khai trả tối đa ba từ mới nhất theo thời điểm tạo từ trong các bộ đang công bố. Mỗi phần tử trong `items` gồm `setId`, `setTitle` và `word` theo định dạng từ công khai hiện có.
 
 `VOCABULARY_IMAGE_CLEANUP_WORKER_ENABLED=true` cho backend dọn ảnh lúc khởi động và mỗi giờ bằng cùng quy tắc với API. Cờ mặc định tắt. Worker thử lại tệp dọn lỗi ở lần chạy sau. Cần migration 22 và kết nối R2 của môi trường triển khai.
 

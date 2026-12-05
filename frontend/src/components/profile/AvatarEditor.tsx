@@ -34,10 +34,11 @@ export default function AvatarEditor({ account }: AvatarEditorProps) {
   const maxMiB = maxBytes ? Math.round((maxBytes / (1024 * 1024)) * 10) / 10 : undefined;
 
   const clear = useCallback(() => {
-    setPicked(current => { if (current) URL.revokeObjectURL(current.url); return null; });
+    setPicked(null);
     setNatural(null);
     setZoom(100);
     setOffset({ x: 0, y: 0 });
+    drag.current = null;
   }, []);
 
   const close = useCallback(() => {
@@ -194,6 +195,7 @@ export default function AvatarEditor({ account }: AvatarEditorProps) {
               className={`relative h-[240px] w-[240px] max-w-full cursor-grab touch-none select-none overflow-hidden rounded-full border-[1.5px] border-solid ${line} bg-[var(--attempt-bg-f3f0ea,#F3F0EA)] active:cursor-grabbing ${focusRing}`}>
               <img ref={imgRef} src={picked.url} alt="" draggable={false}
                 onLoad={event => setNatural({ w: event.currentTarget.naturalWidth, h: event.currentTarget.naturalHeight })}
+                onError={() => { clear(); setError('Không mở được ảnh. Hãy chọn tệp JPG hoặc PNG khác.'); }}
                 className="pointer-events-none absolute left-1/2 top-1/2 max-w-none"
                 style={natural ? {
                   width: natural.w * scale, height: natural.h * scale,

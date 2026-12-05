@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import PageLink from "../../components/navigation/PageLink";
-import { fmtCount, formLabel, getPracticeItems, latestTests, type LatestTest } from "../../lib/exams/exam-catalog";
+import { fmtCount, formLabel, getPracticeItems, latestTests, type PracticeItem, type PracticeSkill } from "../../lib/exams/exam-catalog";
 import { styleOf } from "../../lib/shared/styles";
 
 const sections = {
@@ -23,18 +23,27 @@ const sections = {
 const cardStyle = "flex: 1 0 240px; max-width: max(240px, calc((100% - 60px) / 4 - 26px)); scroll-snap-align: start; min-width: 0; display: flex; flex-direction: column; gap: 12px; padding: 12px 12px 16px; border: 1.5px solid #D6D4D0; border-radius: 22px; background: #FFFFFF; box-shadow: 0 1px 2px rgba(53, 38, 55, 0.04), 0 6px 16px rgba(53, 38, 55, 0.07)";
 const mutedStyle = "margin: 0; font-size: 14px; color: #706473";
 
-export default function GuestPracticeSection({ skill, accent }: { skill: keyof typeof sections; accent: string }) {
-  const { id, name, page, description, colors } = sections[skill];
-  const [tests, setTests] = useState<LatestTest[] | null>();
+export function useGuestPractice(skill: PracticeSkill) {
+  const [items, setItems] = useState<PracticeItem[] | null>();
   const [request, setRequest] = useState(0);
 
   useEffect(() => {
     let active = true;
     void getPracticeItems(skill)
-      .then(items => { if (active) setTests(latestTests(items, colors.length)); })
-      .catch(() => { if (active) setTests(null); });
+      .then(items => { if (active) setItems(items); })
+      .catch(() => { if (active) setItems(null); });
     return () => { active = false; };
-  }, [skill, colors.length, request]);
+  }, [skill, request]);
+
+  return { items, retry: () => { setItems(undefined); setRequest(value => value + 1); } };
+}
+
+export default function GuestPracticeSection({ skill, accent, catalog }: {
+  skill: keyof typeof sections; accent: string; catalog: ReturnType<typeof useGuestPractice>;
+}) {
+  const { id, name, page, description, colors } = sections[skill];
+  const { items, retry } = catalog;
+  const tests = items ? latestTests(items, colors.length) : items;
 
   return <section id={id} style={styleOf("max-width: 1200px; margin: 0 auto; padding: 36px 24px")}>
     <div style={styleOf("display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 24px")}>
@@ -51,10 +60,7 @@ export default function GuestPracticeSection({ skill, accent }: { skill: keyof t
     </div>
     {tests === undefined ? <p role="status" style={styleOf(mutedStyle)}>Đang tải bài {name}…</p>
       : tests === null ? <p role="alert" style={styleOf(mutedStyle)}>
-        Chưa tải được bài {name}. <button type="button" onClick={() => {
-          setTests(undefined);
-          setRequest(value => value + 1);
-        }}>Thử lại</button>
+        Chưa tải được bài {name}. <button type="button" onClick={retry}>Thử lại</button>
       </p> : tests.length === 0 ? <p style={styleOf(mutedStyle)}>Chưa có bài {name} công khai.</p>
       : <div style={styleOf("display: flex; gap: 28px 20px; overflow-x: auto; scroll-snap-type: x proximity; padding: 4px 4px 12px; margin: -4px")}>
         {tests.map((test, index) => <div key={test.examSkillId} style={styleOf(cardStyle)}>

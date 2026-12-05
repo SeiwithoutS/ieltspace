@@ -33,7 +33,6 @@ const envSchema = z.object({
   STORAGE_BUCKET_AVATARS: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,99}$/).default("avatars"),
   // Bucket RIÊNG TƯ chứa bản ghi âm Speaking của Người học (Supabase Storage). Tạo thủ công, xem docs/API.md.
   STORAGE_BUCKET_RECORDINGS: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,99}$/).default("speaking-recordings"),
-  AVATAR_STORAGE_PROVIDER: z.enum(['auto', 'supabase', 'r2']).default('auto'),
   R2_ENDPOINT: optionalStorageSetting,
   R2_ACCESS_KEY_ID: optionalStorageSetting,
   R2_SECRET_ACCESS_KEY: optionalStorageSetting,
@@ -54,7 +53,7 @@ const envSchema = z.object({
       .default("lax"),
 }).superRefine((config, ctx) => {
   const credentials = [config.R2_ENDPOINT, config.R2_ACCESS_KEY_ID, config.R2_SECRET_ACCESS_KEY];
-  if ((credentials.some(Boolean) || config.AVATAR_STORAGE_PROVIDER === 'r2') && !credentials.every(Boolean)) {
+  if (credentials.some(Boolean) && !credentials.every(Boolean)) {
     ctx.addIssue({ code: 'custom', path: ['R2_ENDPOINT'], message: 'Configure the R2 endpoint and both S3 credentials together.' });
   }
   if (config.R2_ENDPOINT && !/^https:\/\/[a-f0-9]{32}(?:\.(?:eu|fedramp))?\.r2\.cloudflarestorage\.com\/?$/i.test(config.R2_ENDPOINT)) {

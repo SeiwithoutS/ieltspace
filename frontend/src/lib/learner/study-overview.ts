@@ -113,6 +113,10 @@ export function useStudyResults({ kind, skill, group, limit }: ResultFilters) {
 
 const progressChangedEvent = 'ielts:learner-progress-changed';
 
+export function notifyLearningProgressChanged() {
+  window.dispatchEvent(new Event(progressChangedEvent));
+}
+
 export function useLearningProgress(userId: string) {
   const [state, setState] = useState<{ data: LearningProgress | null; error: string }>({ data: null, error: '' });
   const [revision, setRevision] = useState(0);

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { saveStudyGoal } from '../../lib/auth/study-goals';
-import { useLearningProgress } from '../../lib/learner/study-overview';
+import { notifyLearningProgressChanged, useLearningProgress } from '../../lib/learner/study-overview';
 import { formatBand } from '../../lib/learner/profile-metrics';
 
 const ink = 'var(--attempt-text-352637, #352637)';
@@ -75,7 +75,7 @@ export default function OnboardingGoals({ userId }: { userId: string }) {
     try {
       await saveStudyGoal({ overall: band, dailySessions: sessions, listening: null, reading: null, writing: null, speaking: null });
       finish();
-      progress.reload();
+      notifyLearningProgressChanged();
     } catch (cause) {
       setError(cause instanceof Error && cause.message ? cause.message : 'Chưa lưu được mục tiêu. Hãy thử lại.');
     } finally { setBusy(false); }

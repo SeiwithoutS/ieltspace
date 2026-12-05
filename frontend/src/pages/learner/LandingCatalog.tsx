@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { PageName } from "../../app/pages";
 import PageLink from "../../components/navigation/PageLink";
+import { navigate } from "../../lib/auth/auth";
 import {
   coverStyle, fmtCount, formLabel, getCatalogSets, getPracticeItems, latestTests, skillPage,
 } from "../../lib/exams/exam-catalog";
@@ -150,19 +151,20 @@ export function LatestPractice({ skill, accent, onBlocked }: {
   </Section>;
 }
 
-export function LatestVocabulary() {
+export function LatestVocabulary({ guest = false }: { guest?: boolean }) {
   const words = useCards(getRecentVocabulary);
   const [favorites, setFavorites] = useState<Set<string>>();
   const [saving, setSaving] = useState<Set<string>>(new Set());
   const [personalError, setPersonalError] = useState("");
   const [personalRequest, setPersonalRequest] = useState(0);
   useEffect(() => {
+    if (guest) return;
     let active = true;
     void getPersonalVocabulary().then(({ records }) => {
       if (active) setFavorites(new Set(records.filter(record => record.fav).map(record => record.id)));
     }).catch(() => { if (active) setPersonalError("Chưa tải được từ yêu thích."); });
     return () => { active = false; };
-  }, [personalRequest]);
+  }, [guest, personalRequest]);
 
   async function toggleFavorite(id: string) {
     if (!favorites || saving.has(id)) return;
@@ -197,7 +199,8 @@ export function LatestVocabulary() {
               {setTitle}
             </span>
             <button type="button" className="relative z-10 shrink-0" aria-label={`Lưu từ ${word.word}`}
-              aria-pressed={favorite} aria-disabled={!favorites || saving.has(word.id)} onClick={() => void toggleFavorite(word.id)}
+              aria-pressed={favorite} aria-disabled={!guest && (!favorites || saving.has(word.id))}
+              onClick={() => { if (guest) navigate("Login"); else void toggleFavorite(word.id); }}
               style={styleOf("width: 36px; height: 36px; border-radius: 10px; border: 1.5px solid #D6D4D0; background: #FFFFFF; color: #352637; display: flex; align-items: center; justify-content: center")}>
               <svg width="17" height="17" viewBox="0 0 24 24" fill={favorite ? "currentColor" : "none"} stroke="currentColor"
                 strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

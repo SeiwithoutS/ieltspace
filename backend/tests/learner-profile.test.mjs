@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { IncomingMessage, ServerResponse } from 'node:http';
 import { Duplex } from 'node:stream';
 import test from 'node:test';
 
-const useR2 = process.env.PROFILE_TEST_STORAGE === 'r2';
 const r2Host = '0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com';
 Object.assign(process.env, {
   NODE_ENV: 'test', FRONTEND_ORIGIN: 'http://localhost:3000',
   AUTH_EMAIL_REDIRECT_URL: 'http://localhost:3000/login',
   SUPABASE_URL: 'https://profile-test.example', SUPABASE_PUBLISHABLE_KEY: 'test-key',
-  SUPABASE_SERVICE_ROLE_KEY: 'test-service', STORAGE_BUCKET_AVATARS: 'avatars', AVATAR_STORAGE_PROVIDER: useR2 ? 'r2' : 'supabase',
+  SUPABASE_SERVICE_ROLE_KEY: 'test-service', STORAGE_BUCKET_AVATARS: 'avatars',
   R2_ENDPOINT: `https://${r2Host}`, R2_ACCESS_KEY_ID: 'test-access', R2_SECRET_ACCESS_KEY: 'test-secret',
   R2_AVATAR_BUCKET: 'avatars-test', R2_RECORDINGS_BUCKET: 'recordings-test',
   DATABASE_URL: 'postgresql://test:test@localhost:5432/test',
@@ -57,6 +57,18 @@ for (const role of ['LEARNER', 'TEACHER', 'ADMIN']) {
   test(`${role} profile protects ownership, private avatars, and password changes`, t => verifyProfile(t, role));
 }
 
+test('Avatar upload without R2 configuration fails before calling storage', () => {
+  const avatarModule = new URL('../dist/integrations/storage/avatar-storage.js', import.meta.url).href;
+  execFileSync(process.execPath, ['--input-type=module', '--eval', `
+    import assert from 'node:assert/strict';
+    import { putAvatar } from ${JSON.stringify(avatarModule)};
+    let storageCalls = 0;
+    globalThis.fetch = async () => { storageCalls++; return new Response(null, { status: 200 }); };
+    await assert.rejects(putAvatar('test/avatar.png', Buffer.from('test'), 'image/png'), { status: 503, code: 'AVATAR_UPLOAD_FAILED' });
+    assert.equal(storageCalls, 0);
+  `], { env: { ...process.env, R2_ENDPOINT: '', R2_ACCESS_KEY_ID: '', R2_SECRET_ACCESS_KEY: '' }, timeout: 5000 });
+});
+
 async function verifyProfile(t, role) {
   const owner = { id: '11111111-1111-4111-8111-111111111111', auth_user_id: '22222222-2222-4222-8222-222222222222', role, status: 'ACTIVE', full_name: 'Mai An', email: 'owner@example.test', display_name: null, avatar_url: null };
   const admin = { ...owner, id: '33333333-3333-4333-8333-333333333333', auth_user_id: '44444444-4444-4444-8444-444444444444', role: 'ADMIN', email: 'other@example.test' };
@@ -87,6 +99,8 @@ async function verifyProfile(t, role) {
   let providerPassword = 'original-password';
   let recoveryEmail;
   let signOutScope;
+  let rejectR2Write = false;
+  let supabaseWrites = 0;
   const httpFetch = globalThis.fetch;
   t.mock.method(globalThis, 'fetch', async (target, options) => {
     const url = new URL(target instanceof Request ? target.url : target);
@@ -99,6 +113,7 @@ async function verifyProfile(t, role) {
       if (target.method === 'PUT') {
         assert.equal(target.headers.get('content-type'), recording ? 'audio/wav' : 'image/png');
         assert.ok((await target.arrayBuffer()).byteLength > 4);
+        if (rejectR2Write) return new Response(null, { status: 503 });
         objects.add(key);
         return new Response(null, { status: 200 });
       }
@@ -133,10 +148,9 @@ async function verifyProfile(t, role) {
       recoveryEmail = body().email;
       return Response.json({});
     }
-    const objectPrefix = '/storage/v1/object/avatars/';
-    if (path.startsWith(objectPrefix) && method === 'POST') {
-      objects.add(path.slice(objectPrefix.length));
-      return Response.json({ Key: path });
+    if (path.startsWith('/storage/v1/object/avatars/') && method === 'POST') {
+      supabaseWrites++;
+      return Response.json({ msg: 'Unexpected Supabase avatar write' }, { status: 500 });
     }
     if (path === '/storage/v1/object/avatars' && method === 'DELETE') {
       body().prefixes.forEach(key => objects.delete(key));
@@ -171,7 +185,7 @@ async function verifyProfile(t, role) {
 
   const avatar = (image, type = 'image/png') => request('/avatar', 'PUT', { image, type });
   assert.equal((await avatar(Buffer.from('<svg/>'))).status, 415);
-  const maxBytes = (useR2 ? 5 : 2) * 1024 * 1024;
+  const maxBytes = 5 * 1024 * 1024;
   assert.deepEqual(await (await request('/avatar-options')).json(), { maxBytes });
   assert.equal((await avatar(Buffer.alloc(maxBytes + 1))).status, 413);
   const originalKey = `${owner.id}/55555555-5555-4555-8555-555555555555.png`;
@@ -179,25 +193,29 @@ async function verifyProfile(t, role) {
   objects.add(originalKey);
   assert.match((await (await request('/avatar')).json()).url, /token=test$/);
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jf2kAAAAASUVORK5CYII=', 'base64');
-  assert.equal((await avatar(useR2 ? Buffer.concat([png, Buffer.alloc(3 * 1024 * 1024)]) : png)).status, 200);
+  rejectR2Write = true;
+  const failedUpload = await avatar(png);
+  assert.equal(failedUpload.status, 503);
+  assert.equal((await failedUpload.json()).code, 'AVATAR_UPLOAD_FAILED');
+  assert.equal(owner.avatar_url, originalKey);
+  assert.equal(objects.has(originalKey), true);
+  rejectR2Write = false;
+  assert.equal((await avatar(Buffer.concat([png, Buffer.alloc(3 * 1024 * 1024)]))).status, 200);
   assert.equal(objects.has(originalKey), false);
-  assert.equal(owner.avatar_url.startsWith('r2:'), useR2);
+  assert.match(owner.avatar_url, /^r2:/);
   const oldPath = owner.avatar_url.replace(/^r2:/, '');
   assert.match(oldPath, new RegExp(`^${owner.id}/`));
   const signed = new URL((await (await request('/avatar')).json()).url);
-  if (useR2) {
-    assert.equal(signed.host, r2Host);
-    assert.equal(signed.searchParams.get('X-Amz-Expires'), '300');
-    assert.ok(signed.searchParams.get('X-Amz-Signature'));
-  } else {
-    assert.equal(signed.searchParams.get('token'), 'test');
-  }
+  assert.equal(signed.host, r2Host);
+  assert.equal(signed.searchParams.get('X-Amz-Expires'), '300');
+  assert.ok(signed.searchParams.get('X-Amz-Signature'));
   assert.equal((await avatar(png)).status, 200);
   assert.equal(objects.has(oldPath), false);
   assert.equal(objects.size, 1);
   assert.equal((await request('/avatar', 'DELETE')).status, 200);
   assert.deepEqual(await (await request('/avatar')).json(), { url: null });
   assert.equal(objects.size, 0);
+  assert.equal(supabaseWrites, 0);
 
   const newPassword = 'changed-password';
   const checkPassword = currentPassword => request('/password', 'POST', { json: { currentPassword, newPassword } });
@@ -213,14 +231,12 @@ async function verifyProfile(t, role) {
   assert.deepEqual(await (await request('/password-options')).json(), { google: true, canSendSetupEmail: true, authenticator: false });
   assert.equal((await request('/password/setup', 'POST')).status, 202);
   assert.equal(recoveryEmail, owner.email);
-  if (useR2) {
-    const key = 'practice/mock.wav';
-    await recordingsBucket.put(key, Buffer.from('synthetic recording'), 'audio/wav');
-    const signedRecording = new URL(await recordingsBucket.signedReadUrl(key, 25));
-    assert.equal(signedRecording.pathname, `/recordings-test/${key}`);
-    assert.equal(signedRecording.searchParams.get('X-Amz-Expires'), '25');
-    await assert.rejects(recordingsBucket.signedReadUrl(key, 0), RangeError);
-    await recordingsBucket.remove(key);
-    assert.equal(objects.size, 0);
-  }
+  const key = 'practice/mock.wav';
+  await recordingsBucket.put(key, Buffer.from('synthetic recording'), 'audio/wav');
+  const signedRecording = new URL(await recordingsBucket.signedReadUrl(key, 25));
+  assert.equal(signedRecording.pathname, `/recordings-test/${key}`);
+  assert.equal(signedRecording.searchParams.get('X-Amz-Expires'), '25');
+  await assert.rejects(recordingsBucket.signedReadUrl(key, 0), RangeError);
+  await recordingsBucket.remove(key);
+  assert.equal(objects.size, 0);
 }

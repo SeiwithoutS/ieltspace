@@ -125,7 +125,7 @@ export default function HistoryPreview() {
             <td><span className="pf-chip" style={{ background: theme.bg, color: theme.fg }}>{skillChipLabel(row.skill, row.form)}</span></td>
             <td style={{ whiteSpace: 'nowrap' }}>{scopeLabel(row)}</td>
             <td><span className="pf-chip" data-tone={cell.tone}>{cell.text}</span>{cell.sub && <small>{cell.sub}</small>}</td>
-            <td>{action(row)}</td>
+            <td className="pf-action"><div className="pf-action-box">{action(row)}</div></td>
           </tr>;
         })}</tbody>
       </table>

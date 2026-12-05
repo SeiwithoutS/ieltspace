@@ -12,7 +12,7 @@ import "../../components/learner/learner-study.css";
 
 export default function Profile({ reportId, focusSupport }: { reportId?: string; focusSupport?: boolean }) {
   const account = useAccount();
-  return <div className="min-h-screen bg-[#FCFBF7] font-sans text-[15px] leading-relaxed text-[#352637]">
+  return <div className="min-h-screen bg-[var(--attempt-bg-fcfbf7,#FCFBF7)] font-sans text-[15px] leading-relaxed text-[var(--attempt-text-352637,#352637)]">
     <LearnerHeader />
     <ProfileBody key={account.id} account={account} reportId={reportId} focusSupport={focusSupport} />
   </div>;

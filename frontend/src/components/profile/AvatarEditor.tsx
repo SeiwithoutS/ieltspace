@@ -187,11 +187,11 @@ export default function AvatarEditor({ account }: AvatarEditorProps) {
               choose(file);
             }} />
           </label>}
-          {error && <div role="alert" className="rounded-xl bg-[#FBDCD3] px-3.5 py-2.5 text-sm text-[#C0412A]">{error}</div>}
+          {error && <div role="alert" className="rounded-xl bg-[var(--attempt-bg-fbdcd3,#FBDCD3)] px-3.5 py-2.5 text-sm text-[var(--attempt-text-c0412a,#C0412A)]">{error}</div>}
           {picked && <div className="flex flex-col items-center gap-3.5">
             <div onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
               tabIndex={0} role="group" aria-label="Khung cắt ảnh, dùng phím mũi tên để dịch chuyển ảnh" onKeyDown={onFrameKey}
-              className={`relative h-[240px] w-[240px] max-w-full cursor-grab touch-none select-none overflow-hidden rounded-full border-[1.5px] border-solid ${line} bg-[#F3F0EA] active:cursor-grabbing ${focusRing}`}>
+              className={`relative h-[240px] w-[240px] max-w-full cursor-grab touch-none select-none overflow-hidden rounded-full border-[1.5px] border-solid ${line} bg-[var(--attempt-bg-f3f0ea,#F3F0EA)] active:cursor-grabbing ${focusRing}`}>
               <img ref={imgRef} src={picked.url} alt="" draggable={false}
                 onLoad={event => setNatural({ w: event.currentTarget.naturalWidth, h: event.currentTarget.naturalHeight })}
                 className="pointer-events-none absolute left-1/2 top-1/2 max-w-none"
@@ -210,12 +210,12 @@ export default function AvatarEditor({ account }: AvatarEditorProps) {
           </div>}
           <div className="flex flex-wrap items-center justify-between gap-2.5">
             {account.avatar && !picked
-              ? <button type="button" disabled={busy} onClick={() => void remove()} className={`${pill} border-[#F1B3A3] bg-transparent text-[#C0412A] ${focusRing}`}>{busy ? 'Đang gỡ…' : 'Gỡ ảnh'}</button>
+              ? <button type="button" disabled={busy} onClick={() => void remove()} className={`${pill} border-[#F1B3A3] bg-transparent text-[var(--attempt-text-c0412a,#C0412A)] ${focusRing}`}>{busy ? 'Đang gỡ…' : 'Gỡ ảnh'}</button>
               : <span />}
             <div className="flex gap-2.5">
-              <button type="button" disabled={busy} onClick={close} className={`${pill} min-h-[38px] border-[#F1B3A3] bg-transparent text-[#C0412A] ${focusRing}`}>Hủy</button>
+              <button type="button" disabled={busy} onClick={close} className={`${pill} min-h-[38px] border-[#F1B3A3] bg-transparent text-[var(--attempt-text-c0412a,#C0412A)] ${focusRing}`}>Hủy</button>
               {picked && <button type="button" disabled={busy || !natural} onClick={() => void save()}
-                className={`${pill} min-h-[38px] border-[#352637] bg-[#352637] text-white ${focusRing}`}>{busy ? 'Đang lưu…' : 'Lưu'}</button>}
+                className={`${pill} min-h-[38px] border-[var(--attempt-bg-352637,#352637)] bg-[var(--attempt-bg-352637,#352637)] text-[var(--attempt-bg-ffffff,#fff)] ${focusRing}`}>{busy ? 'Đang lưu…' : 'Lưu'}</button>}
             </div>
           </div>
         </div>

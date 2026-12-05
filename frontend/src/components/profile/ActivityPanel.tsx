@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import PageLink from '../navigation/PageLink';
 import { skillNames, type DashboardRange, type LearnerDashboard, type LearnerSkill } from '../../lib/learner/study-overview';
 import { activityScale, goalHitDays, skillTheme } from '../../lib/learner/profile-metrics';
@@ -19,13 +18,10 @@ type ActivityPanelProps = {
 };
 
 export default function ActivityPanel({ data, days, onDaysChange, goalSessions }: ActivityPanelProps) {
-  const [picked, setPicked] = useState(-1);
   const list = data.days;
   const last = list.length - 1;
   const goal = typeof goalSessions === 'number' && goalSessions > 0 ? goalSessions : null;
   const hasData = list.length > 0 && (data.practice > 0 || data.flashcards > 0);
-  const selected = last < 0 ? 0 : picked < 0 || picked > last ? last : picked;
-  const day = list[selected];
   const scale = activityScale(list, goal);
   const pct = (value: number) => `${value / scale.top * 100}%`;
   const wide = list.length > 7;
@@ -44,7 +40,7 @@ export default function ActivityPanel({ data, days, onDaysChange, goalSessions }
       </div>
       <div className="learner-study-segments" role="group" aria-label="Khoảng thời gian">
         {ranges.map(range => <button key={range} type="button" aria-pressed={range === days}
-          onClick={() => { setPicked(-1); onDaysChange(range); }}>{range} ngày</button>)}
+          onClick={() => { onDaysChange(range); }}>{range} ngày</button>)}
       </div>
     </header>
     {hasData ? <>
@@ -79,24 +75,6 @@ export default function ActivityPanel({ data, days, onDaysChange, goalSessions }
           {labelIndices.map(index => <span key={index} className="pf-xlabel" style={{ left: `${(index + 0.5) / list.length * 100}%` }}>{displayDate(list[index].date)}</span>)}
         </div>
       </div>
-      <div className="pf-selected-day">
-        <label>Ngày <select aria-label="Ngày xem số liệu" className="learner-study-control" value={selected}
-          onChange={event => setPicked(Number(event.currentTarget.value))}>
-          {list.map(({ date }, index) => <option key={date} value={index}>{displayDate(date)}</option>)}
-        </select></label>
-        <div aria-live="polite" style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 16px' }}>
-          <span>Bài hoàn thành <strong>{numbers.format(day.practice)}</strong></span>
-          <span>Phiên Flashcard <strong>{numbers.format(day.flashcards)}</strong></span>
-        </div>
-      </div>
-      <details className="pf-details">
-        <summary>Xem số liệu theo ngày</summary>
-        <table>
-          <thead><tr><th scope="col">Ngày</th><th scope="col">Bài hoàn thành</th><th scope="col">Phiên Flashcard</th></tr></thead>
-          <tbody>{list.map(entry => <tr key={entry.date}><th scope="row"><time dateTime={entry.date}>{displayDate(entry.date)}</time></th>
-            <td>{numbers.format(entry.practice)}</td><td>{numbers.format(entry.flashcards)}</td></tr>)}</tbody>
-        </table>
-      </details>
     </> : <p className="learner-study-empty" style={{ marginTop: 16 }}>Chưa có hoạt động trong khoảng thời gian này.</p>}
     <div className="pf-skills">
       <h3>Luyện tập theo kỹ năng</h3>

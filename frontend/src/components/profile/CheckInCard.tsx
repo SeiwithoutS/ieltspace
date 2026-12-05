@@ -45,13 +45,13 @@ export default function CheckInCard({ progress }: CheckInCardProps) {
           <div className={`mt-0.5 text-[13px] ${muted}`}>Kỷ lục: {data.longestStreak} ngày</div>
         </div>
         {data.checkedInToday
-          ? <span role="status" className="inline-flex min-h-[34px] items-center rounded-full bg-[#DCEDE2] px-3.5 text-[13px] font-semibold text-[#2E6A48]">Đã điểm danh hôm nay</span>
+          ? <span role="status" className="inline-flex min-h-[34px] items-center rounded-full bg-[var(--attempt-bg-dcede2,#DCEDE2)] px-3.5 text-[13px] font-semibold text-[var(--attempt-text-2e6a48,#2E6A48)]">Đã điểm danh hôm nay</span>
           : <button type="button" disabled={busy} onClick={() => void submit()}
             className="min-h-[34px] cursor-pointer rounded-full border-[1.5px] border-solid border-[#2963cc] bg-transparent px-3.5 text-[13px] font-semibold text-[var(--attempt-text-2963cc,#2963CC)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2963cc] disabled:cursor-not-allowed disabled:opacity-60">
             {busy ? 'Đang điểm danh…' : 'Điểm danh'}
           </button>}
       </div>
-      {failure && <p role="alert" className="m-0 text-sm text-[#C0412A]">{failure}</p>}
+      {failure && <p role="alert" className="m-0 text-sm text-[var(--attempt-text-c0412a,#C0412A)]">{failure}</p>}
       <ul aria-label="Điểm danh tuần này" className={`m-0 grid list-none grid-cols-7 gap-1 p-0 text-center text-xs ${muted}`}>
         {data.checkInDays.map(day => {
           const date = new Date(`${day.date}T00:00:00Z`);

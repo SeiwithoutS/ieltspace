@@ -80,7 +80,7 @@ Giá trị lấy từ `frontend/src/lib/learner/profile-metrics.ts` (`skillTheme
 | goal-line (cam) | `#E0701A` | Vạch ngang nét đứt 2px "Số phiên học mỗi ngày" trong biểu đồ hoạt động và mẫu chú thích |
 | bar-practice | nền `#E3ECFD`, viền trong `#2257B8` (inset 1px) | Phần dưới cột chồng: bài hoàn thành |
 | bar-flashcard | nền `#DCEDE2`, viền trong `#2E6A48` (inset 1px) | Phần trên cột chồng: phiên Flashcard |
-| tooltip | nền `#352637`, chữ trắng 12px | Ô nổi khi rê chuột vào cột |
+| tooltip | nền `var(--attempt-bg-352637)`, chữ `var(--attempt-bg-ffffff)` 12px (đảo màu ở chế độ tối) | Ô nổi khi rê chuột vào cột |
 
 Cam đậm `#C2570C` chưa được dùng trong mã nên chưa là token.
 
@@ -93,7 +93,7 @@ Chip kỹ năng trong bảng lịch sử và thanh "Luyện tập theo kỹ năn
 | Writing (cam đào) | `#FFE5D6` | `#A04A1C` |
 | Speaking (xanh ngọc) | `#DFF1F4` | `#1F6A78` |
 
-Bảng này chỉ dành cho trang Hồ sơ và tiến độ; bảng "Màu kỹ năng" phía trên vẫn dùng ở ExamDetail và các màn khác. Chưa có biến thể chế độ tối riêng cho bốn màu chip mới.
+Bảng này chỉ dành cho trang Hồ sơ và tiến độ; bảng "Màu kỹ năng" phía trên vẫn dùng ở ExamDetail và các màn khác. Chưa có biến thể chế độ tối riêng cho bốn màu chip mới. Phần còn lại của trang (nền, chữ, nút, hộp báo, tooltip) dùng biến `--attempt-*` nên đổi theo chế độ tối.
 
 Khối minh họa (bìa khi chưa có ảnh thật): `#BFD8F7` xanh trời · `#F7C4B6` coral nhạt · `#C5CEF5` xanh tím · `#C5DECE` mint. Dùng xoay vòng, hai thẻ cạnh nhau không trùng màu.
 
@@ -212,12 +212,12 @@ Canvas xếp theo role: **Khách và xác thực → Người học → Giáo vi
 |---|---|---|
 | Khách | Landing, đăng nhập | Main, AvatarMenu, Login, Register |
 | | Quên mật khẩu | ForgotPassword, CheckEmail, ResetPassword |
-| Người học | Trang chủ, thư viện đề | StudentLanding, StudentHome, FullTests, ExamDetail, PracticeLibrary |
+| Người học | Trang chủ, thư viện đề | StudentLanding, FullTests, ExamDetail, PracticeLibrary |
 | | Làm bài | ReadingTest, ListeningTest, WritingTest, SpeakingTest, SubmitDialogs |
 | | Kết quả, bài đã làm | ResultLR, ResultWS, MyWS, PracticeWS |
 | | Bài mẫu | SampleLibrary → SampleWriting / SampleSpeaking |
 | | Từ vựng | Vocab, Flashcard |
-| | Hồ sơ, thông báo | Profile, Notifications |
+| | Hồ sơ và tiến độ, thông báo | Profile (gộp Hồ sơ + Dashboard cũ; `StudentHome` và `AvatarMenu` là alias về Profile), Notifications |
 | Giáo viên | Chấm bài | TeacherHome, TeacherQueue, TeacherGrade, TeacherHistory, StaffProfile |
 | Quản lý | Tổng quan, người dùng, chấm | AdminHome, AdminUsers, AdminGrading |
 | | Bộ đề, đề thi | AdminExams, AdminExamSet, Admin{Reading,Listening,Writing,Speaking}Editor |
@@ -225,6 +225,16 @@ Canvas xếp theo role: **Khách và xác thực → Người học → Giáo vi
 | | Bài mẫu | AdminSamples, AdminSampleWriting, AdminSampleSpeaking |
 
 Giải thích từng trang và liên kết: `docs/ui/trang-va-lien-ket.md`.
+
+### Trang Hồ sơ và tiến độ (`Profile`, chốt 05/12/2026)
+
+Gộp Hồ sơ, Dashboard và phần tóm tắt Lịch sử luyện tập thành một trang hai cột; canvas `Account.dc.html`. Sau đăng nhập người học vào `StudentLanding`.
+- **Cột trái (rộng 296):** ảnh đại diện (rê chuột hiện "Đổi ảnh"; hộp thoại tải, kéo và thu phóng, chỉnh bằng phím mũi tên), tên, email, Chỉnh sửa hồ sơ, Đổi mật khẩu, Đăng xuất, khối điểm danh (chuỗi ngày, kỷ lục, 7 ngày gần nhất; hôm nay tự điểm danh khi truy cập).
+- **Cột phải, từ trên xuống:** mục tiêu (band tổng và số phiên mỗi ngày, sửa tại chỗ) → 5 ô điểm trung bình (Trung bình tổng làm tròn 0,5 từ 4 kỹ năng và không có chênh lệch; 4 kỹ năng có chênh lệch so với bài Thi thật trước, `+x` xanh `#2E6A48` hoặc `−x` đỏ `#C0412A`, chữ thuần không nền không mũi tên, bằng 0 hoặc chưa có bài trước thì ẩn; thanh tiến độ và dòng trạng thái canh đáy) → lịch sử 4 dòng với lọc và "Xem thêm" mở `PracticeHistory` → biểu đồ hoạt động theo ngày → khối "Luyện tập theo kỹ năng" (dòng riêng, không viền) → thẻ Báo cáo và hỗ trợ.
+- **Biểu đồ hoạt động:** cột chồng (bài hoàn thành ở dưới, Flashcard ở trên, màu nhạt như chip), vạch cam nét đứt là số phiên mỗi ngày, chú thích "đạt x/n ngày", tooltip khi rê chuột, chọn 7 hoặc 30 ngày. Không còn ô chọn ngày và bảng số liệu theo ngày.
+- **Menu avatar người học:** Hồ sơ cá nhân, Lịch sử luyện tập, công tắc Giao diện, Đăng xuất.
+- **Onboarding mục tiêu:** tài khoản chưa có mục tiêu thấy hộp thoại (bo 20, nền `--attempt-bg-fcfbf7`) hỏi band tổng (mặc định 6,5) và số phiên mỗi ngày (mặc định 1) ngay sau khi vào `StudentLanding`; "Để sau" hoặc Esc thì không hỏi lại.
+- **Chế độ tối:** mọi màu trang này dùng biến `--attempt-*`, không viết hex cứng trong class.
 
 ### Editor đề và bài mẫu
 - Reading: split editor (Doc + board); Listening: 4 section, ghi âm, transcript có mốc giờ, Map Labelling; Writing: 2 Task, ảnh đề Task 1, Academic/General; Speaking: 3 Part. Thẻ câu hỏi có 16 dạng (`lr-editor/cards/*`).
@@ -318,7 +328,7 @@ Component `components/navigation/LearnerHeader.tsx` thống nhất cho toàn b�
 3. **Mobile (< 768px):** Header tinh giản còn Logo, nút theme, chuông thông báo và nút menu `☰` (hamburger). Nút `☰` mở Drawer trượt từ phải sang (rộng 300px), chứa toàn bộ danh sách trang, thông tin người dùng và các mục điều hướng tài khoản (truyền qua prop `accountNav` khi trang có sidebar riêng như StudentHome).
 
 ### Bảng dữ liệu chuyển thành danh sách thẻ ở mobile (< 768px)
-- Với các bảng dữ liệu lịch sử thi (`StudentHome`), danh sách bài nộp Writing/Speaking (`MyWS`):
+- Với các bảng dữ liệu lịch sử thi (`HistoryPreview` ở Profile, `PracticeHistory`), danh sách bài nộp Writing/Speaking (`MyWS`):
   - **Từ 768px trở lên:** Giữ bảng chuẩn `<table>` bọc trong khung `overflow-x-auto` để đảm bảo không tràn trang khi xem trên màn hình vừa.
   - **Dưới 768px:** Ẩn bảng (`hidden md:block`), hiển thị danh sách thẻ dọc (`flex flex-col gap-3 md:hidden`). Mỗi thẻ gói gọn tên bài/đề, badge kỹ năng/trạng thái, ngày làm và nút hành động chính (chiều cao tối thiểu 40px, dễ chạm ngón tay).
   - **MyWS (đã làm 25/11/2026):** chỉ render một dạng tại một thời điểm (hook `matchMedia('(max-width: 767px)')`), nên không trùng id/aria. Chi tiết ở 15.9.

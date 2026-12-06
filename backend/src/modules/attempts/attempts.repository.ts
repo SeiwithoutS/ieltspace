@@ -53,6 +53,18 @@ export type PublishedSkill = {
 
 export type WritingTextRecord = { taskKey: string; text: string; updatedAt: Date };
 
+export function readWritingTexts(db: Pick<typeof prisma, '$queryRaw'>, skillAttemptId: string) {
+  return db.$queryRaw<WritingTextRecord[]>`
+    SELECT DISTINCT ON (s.order_no) 'task' || s.order_no AS "taskKey", sc.text_content AS text, sc.updated_at AS "updatedAt"
+    FROM public.submission_contents sc
+    JOIN public.skill_attempts sa ON sa.id = sc.skill_attempt_id
+    JOIN public.exam_sections s ON s.id = sc.section_id AND s.exam_skill_id = sa.exam_skill_id
+    WHERE sc.skill_attempt_id = ${skillAttemptId}::uuid AND s.order_no IN (1,2) AND sc.text_content IS NOT NULL
+      AND sc.recording_status IS DISTINCT FROM 'DELETED'
+      AND sc.question_key IN ('', 'task' || s.order_no)
+    ORDER BY s.order_no, (sc.question_key <> '') DESC, sc.updated_at DESC, sc.id`;
+}
+
 export type UpsertRecordingInput = {
   skillAttemptId: string;
   sectionId: string;
@@ -230,15 +242,6 @@ export function createAttemptsRepository(db: typeof prisma = prisma): AttemptsRe
     }
   }
 
-  function readWritingTexts(skillAttemptId: string) {
-    return db.$queryRaw<WritingTextRecord[]>`
-      SELECT DISTINCT ON (s.order_no) 'task' || s.order_no AS "taskKey", sc.text_content AS text, sc.updated_at AS "updatedAt"
-      FROM public.submission_contents sc JOIN public.exam_sections s ON s.id = sc.section_id
-      WHERE sc.skill_attempt_id = ${skillAttemptId}::uuid AND s.order_no IN (1,2) AND sc.text_content IS NOT NULL
-        AND sc.question_key IN ('', 'task' || s.order_no)
-      ORDER BY s.order_no, (sc.question_key <> '') DESC, sc.updated_at DESC`;
-  }
-
   return {
     async findSkill(examSkillId, kind, allowUnpublished = false) {
       // Không select đáp án/bằng chứng; Speaking/Writing chỉ cần đề bài và cấu hình.
@@ -323,10 +326,10 @@ export function createAttemptsRepository(db: typeof prisma = prisma): AttemptsRe
       return rows.map(toRecording);
     },
 
-    listWritingTexts: readWritingTexts,
+    listWritingTexts: skillAttemptId => readWritingTexts(db, skillAttemptId),
 
     async getWritingText(skillAttemptId, taskKey) {
-      return (await readWritingTexts(skillAttemptId)).find(row => row.taskKey === taskKey) ?? null;
+      return (await readWritingTexts(db, skillAttemptId)).find(row => row.taskKey === taskKey) ?? null;
     },
 
     async upsertWritingText(input) {

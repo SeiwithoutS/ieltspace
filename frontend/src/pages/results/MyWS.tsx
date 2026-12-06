@@ -3,7 +3,7 @@ import { navigate } from '../../lib/auth/auth';
 import PageLink from '../../components/navigation/PageLink';
 import AttemptRecordingsPopup from '../../components/attempts/AttemptRecordingsPopup';
 import WritingTextPopup from '../../components/attempts/WritingTextPopup';
-import { ConfirmDialog, Icon, MenuButton } from '../../components/shared/ui';
+import { ConfirmDialog, Icon, MenuButton, type MenuButtonItem } from '../../components/shared/ui';
 import { downloadRecordingsZip, RecordingDownloadError } from '../../lib/attempts/recording-download';
 import { downloadWritingDocx, writingContentError } from '../../lib/attempts/writing-download';
 import { errorStatus, requestGrading } from '../../lib/attempts/skill-attempts-api';
@@ -25,7 +25,7 @@ const retentionRules = [
 ] as const;
 
 type HistoryRow = { id: string; title: string; completedAt: string; skill: LearnerSkill; sections?: number[] | null;
-  view: WsRowView; grading?: StudyResult['grading'] };
+  view: WsRowView; grading?: StudyResult['grading']; contentStatus?: StudyResult['contentStatus']; attemptMode?: StudyResult['attemptMode'] };
 type Notice = { tone: 'info' | 'ok' | 'error'; text: string };
 
 const menuIcons = { listen: 'play', 'download-audio': 'download', 'view-text': 'eye', 'download-docx': 'download' } as const;
@@ -108,19 +108,29 @@ export default function MyWS() {
   const actions = (row: HistoryRow) => {
     const working = busy?.id === row.id;
     const primary = row.view.primary;
+    const menuItems: MenuButtonItem[] = row.view.menu.map(action => ({
+      key: action.kind,
+      label: action.label,
+      icon: menuIcons[action.kind as keyof typeof menuIcons],
+      disabled: !!action.disabledReason || !!busy,
+      reason: action.disabledReason ?? (busy ? 'Đang xử lý một bài.' : undefined),
+      onSelect: () => run(row, action),
+    }));
+    const skill = row.skill;
+    if ((skill === 'WRITING' || skill === 'SPEAKING') && row.attemptMode === 'PRACTICE' &&
+        (row.contentStatus === 'AVAILABLE' || row.contentStatus === 'HELD')) {
+      menuItems.push({
+        key: 'ai-feedback', label: 'Chấm bằng AI', icon: 'sparkles',
+        disabled: !!busy, reason: busy ? 'Đang xử lý một bài.' : undefined,
+        onSelect: () => navigate(learnerResultPath(row.id)),
+      });
+    }
     return <div className="ws-row-actions">
       {primary && <button type="button" disabled={!!busy}
         className={primary.kind === 'view' ? 'learner-study-button' : 'learner-study-button learner-study-primary'}
         onClick={() => run(row, primary)}>{working ? busy.text : primary.label}</button>}
       {!primary && working && <span className="learner-study-muted" role="status">{busy.text}</span>}
-      {row.view.menu.length > 0 && <MenuButton label={`Thao tác khác cho ${row.title}`} items={row.view.menu.map(action => ({
-        key: action.kind,
-        label: action.label,
-        icon: menuIcons[action.kind as keyof typeof menuIcons],
-        disabled: !!action.disabledReason || !!busy,
-        reason: action.disabledReason ?? (busy ? 'Đang xử lý một bài.' : undefined),
-        onSelect: () => run(row, action),
-      }))} />}
+      {menuItems.length > 0 && <MenuButton label={`Thao tác khác cho ${row.title}`} items={menuItems} />}
     </div>;
   };
 
@@ -149,7 +159,7 @@ export default function MyWS() {
           })}
         </dl>
         {balance.error && <p role="alert">{balance.error} <button type="button" className="learner-study-button" onClick={balance.reload}>Thử lại</button></p>}
-        <p className="learner-study-muted">Mỗi tuần (từ 00:00 thứ Hai, giờ Việt Nam) bạn có 1 lượt miễn phí dùng chung Writing và Speaking, không cộng dồn. Bonus được hoàn khi yêu cầu bị hủy vì quá 72 giờ chưa có giáo viên hoặc giáo viên không thể hoàn thành.</p>
+        <p className="learner-study-muted">Mỗi tuần (từ 00:00 thứ Hai, giờ Việt Nam) bạn có 5 lượt miễn phí dùng chung cho chấm giáo viên và AI của Writing và Speaking, không cộng dồn. Bonus được hoàn khi yêu cầu bị hủy vì quá 72 giờ chưa có giáo viên hoặc giáo viên không thể hoàn thành.</p>
       </section>
 
       <section className="learner-study-panel">
@@ -208,6 +218,7 @@ export default function MyWS() {
     {listenRow && <AttemptRecordingsPopup attemptId={listenRow.id} title={listenRow.title} onClose={() => setListenRow(undefined)} />}
 
     {textRow && <WritingTextPopup attemptId={textRow.id} title={textRow.title} onClose={() => setTextRow(undefined)} />}
+
 
     <ConfirmDialog open={!!confirmRow} onClose={() => setConfirmRow(undefined)} label="Xác nhận gửi yêu cầu chấm"
       icon={<Icon name="send" size={20} />} title={confirmRow?.action.label ?? ''} confirmLabel="Gửi yêu cầu"

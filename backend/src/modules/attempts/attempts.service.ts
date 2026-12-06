@@ -50,6 +50,11 @@ export function recordingPath(userId: string, attemptId: string, questionKey: st
   return `speaking/${userId}/${attemptId}/${filename}.${EXTENSIONS[base] ?? 'audio'}`;
 }
 
+function recordingRevision(path: string) {
+  const value = Number(/\/p[123]q\d+-(\d+)\.[^./]+$/.exec(path)?.[1]);
+  return Number.isSafeInteger(value) && value > 0 ? value : null;
+}
+
 export function createAttemptsService({ repo, storage, clock = () => new Date(), imageUrl }: AttemptsDeps) {
   // Chủ lượt làm: người khác nhận 404 như lượt không tồn tại (không lộ sự tồn tại).
   async function ownedAttempt(userId: string, id: string): Promise<AttemptRecord> {
@@ -67,6 +72,24 @@ export function createAttemptsService({ repo, storage, clock = () => new Date(),
   };
   const contentStatus = (a: AttemptRecord, now: Date) => effectiveContentStatus(a.contentStatus, a.contentExpiresAt, now);
   const contentGone = (status: ReturnType<typeof contentStatus>) => status === 'EXPIRED' || status === 'DELETED';
+
+  async function speakingQuestion(a: AttemptRecord, questionKey: string, partNumber: number) {
+    if (a.sections && !a.sections.includes(partNumber)) {
+      throw new HttpError(400, 'INVALID_PART', 'Part không thuộc phạm vi lượt luyện tập này.');
+    }
+    const question = /^p([123])q(0|[1-9]\d*)$/.exec(questionKey);
+    if (!question) throw invalidSpeakingQuestion();
+    if (Number(question[1]) !== partNumber) {
+      throw new HttpError(400, 'QUESTION_PART_MISMATCH', 'Câu hỏi không thuộc Part này.');
+    }
+    const section = await repo.getSpeakingPart(a.examSkillId, partNumber);
+    if (!section) throw new HttpError(400, 'INVALID_PART', 'Part không tồn tại trong đề.');
+    const { part1, part2, part3 } = sectionsToSpeaking([section]);
+    const prompts = [part1.questions, [part2.cueCard], part3.questions][partNumber - 1];
+    const prompt = prompts.filter(text => text.trim())[Number(question[2])];
+    if (!prompt) throw invalidSpeakingQuestion();
+    return { sectionId: section.id, prompt };
+  }
 
   // Cho phép TẠO/cấp lại URL bản ghi khi: đang làm (và chưa quá deadline + ân hạn), hoặc vừa hoàn thành trong cửa sổ ngắn.
   // Sau khi hoàn thành (mọi chế độ) chỉ được tải nốt hàng đã đăng ký lúc đang làm (hasPendingRow), không tạo câu mới.
@@ -214,7 +237,7 @@ export function createAttemptsService({ repo, storage, clock = () => new Date(),
         elapsedSeconds: a.status === 'COMPLETED' ? a.durationSeconds : null,
         examSkillId: a.examSkillId,
         recordings: recordings.map((r) => {
-          const revision = Number(/\/p[123]q\d+-(\d+)\.[^.\/]+$/.exec(r.audioPath)?.[1]);
+          const revision = recordingRevision(r.audioPath);
           return {
             questionId: r.questionKey, partIndex: r.partIndex, status: r.status, durationMs: r.durationMs, size: r.size,
             ...(revision ? { revision } : {}),
@@ -236,21 +259,8 @@ export function createAttemptsService({ repo, storage, clock = () => new Date(),
       const current = await repo.getRecording(a.id, input.questionId);
       assertWritable(a, now, current?.status === 'PENDING');
       const partNumber = input.partIndex + 1;
-      if (a.sections && !a.sections.includes(partNumber)) {
-        throw new HttpError(400, 'INVALID_PART', 'Part không thuộc phạm vi lượt luyện tập này.');
-      }
-      const question = /^p([123])q(0|[1-9]\d*)$/.exec(input.questionId);
-      if (!question) throw invalidSpeakingQuestion();
-      if (Number(question[1]) !== partNumber) {
-        throw new HttpError(400, 'QUESTION_PART_MISMATCH', 'Câu hỏi không thuộc Part này.');
-      }
-      const section = await repo.getSpeakingPart(a.examSkillId, partNumber);
-      if (!section) throw new HttpError(400, 'INVALID_PART', 'Part không tồn tại trong đề.');
       // Dùng đề của lượt làm, kể cả bản đã lưu trữ. Khớp cách buildSpeakingSteps bỏ câu trống rồi đánh số từ 0.
-      const { part1, part2, part3 } = sectionsToSpeaking([section]);
-      const prompts = [part1.questions, [part2.cueCard], part3.questions][input.partIndex];
-      if (Number(question[2]) >= prompts.filter(text => text.trim()).length) throw invalidSpeakingQuestion();
-      const sectionId = section.id;
+      const { sectionId } = await speakingQuestion(a, input.questionId, partNumber);
       if (current && current.sectionId !== sectionId) {
         throw new HttpError(400, 'QUESTION_PART_MISMATCH', 'Câu hỏi không thuộc Part này.');
       }
@@ -347,6 +357,37 @@ export function createAttemptsService({ repo, storage, clock = () => new Date(),
       if (ttl < 1) throw contentExpired();
       const url = await storage.createDownloadUrl(rec.audioPath, ttl);
       return { url, expiresAt: new Date(signedAt + ttl * 1000).toISOString() };
+    },
+
+    async getSavedSpeakingRecording(userId: string, id: string, questionKey: string, expectedRevision: number | null) {
+      const a = await ownedAttempt(userId, id);
+      assertSkill(a, 'SPEAKING');
+      if (a.mode !== 'PRACTICE') throw notFound();
+      if (a.status !== 'COMPLETED') {
+        throw new HttpError(409, 'ATTEMPT_NOT_COMPLETED', 'Cần lưu lượt luyện trước khi phiên âm.');
+      }
+      const status = contentStatus(a, clock());
+      if (status !== 'AVAILABLE' && status !== 'HELD') throw contentExpired();
+      if (status === 'AVAILABLE' && !a.contentExpiresAt) throw contentExpired();
+      const rec = await repo.getRecording(a.id, questionKey);
+      if (!rec) throw new HttpError(404, 'RECORDING_NOT_FOUND', 'Không tìm thấy bản ghi.');
+      const part = rec.partIndex + 1;
+      const { sectionId, prompt } = await speakingQuestion(a, questionKey, part);
+      if (rec.sectionId !== sectionId) {
+        throw new HttpError(400, 'QUESTION_PART_MISMATCH', 'Câu hỏi không thuộc Part này.');
+      }
+      const revision = recordingRevision(rec.audioPath);
+      if (revision !== expectedRevision) {
+        throw new HttpError(409, 'RECORDING_REVISION_CHANGED', 'Bản ghi đã thay đổi. Hãy tải lại thông tin bài.');
+      }
+      if (rec.status !== 'UPLOADED') {
+        throw new HttpError(409, 'RECORDING_NOT_UPLOADED', 'Bản ghi chưa được tải lên.');
+      }
+      if (!rec.mimeType || rec.audioPath !== recordingPath(userId, a.id, questionKey, rec.mimeType, revision ?? undefined)) {
+        throw new HttpError(422, 'RECORDING_FORMAT_INVALID', 'Định dạng hoặc định danh bản ghi không hợp lệ.');
+      }
+      return { recording: rec, revision, part, prompt, examSkillId: a.examSkillId,
+        contentExpiresAt: status === 'HELD' ? null : a.contentExpiresAt };
     },
 
     // Writing: lưu văn bản Task (ghi đè, idempotent). Không log nội dung bài viết.

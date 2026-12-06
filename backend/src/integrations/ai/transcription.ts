@@ -18,10 +18,11 @@ export interface TranscriptionResult {
   text: string;
   durationSec: number;
   paragraphs: TranscriptionParagraph[];
+  words?: { word: string; start: number; end: number }[];
 }
 
 export interface TranscriptionProvider {
-  transcribe(audioBuffer: Buffer, filename: string): Promise<TranscriptionResult>;
+  transcribe(audioBuffer: Buffer, filename: string, signal?: AbortSignal, options?: { wordTimestamps?: boolean }): Promise<TranscriptionResult>;
 }
 
 export function formatTimeTag(seconds: number): string {
@@ -112,7 +113,7 @@ export class GroqWhisperProvider implements TranscriptionProvider {
     this.apiKey = apiKey || env.GROQ_API_KEY || '';
   }
 
-  async transcribe(audioBuffer: Buffer, filename: string): Promise<TranscriptionResult> {
+  async transcribe(audioBuffer: Buffer, filename: string, signal?: AbortSignal, options?: { wordTimestamps?: boolean }): Promise<TranscriptionResult> {
     if (!this.apiKey) {
       throw new HttpError(
         503,
@@ -135,6 +136,7 @@ export class GroqWhisperProvider implements TranscriptionProvider {
     formData.append('model', 'whisper-large-v3-turbo');
     formData.append('response_format', 'verbose_json');
     formData.append('timestamp_granularities[]', 'segment');
+    if (options?.wordTimestamps) formData.append('timestamp_granularities[]', 'word');
     formData.append('language', 'en');
 
     let response: Response;
@@ -145,6 +147,7 @@ export class GroqWhisperProvider implements TranscriptionProvider {
           Authorization: `Bearer ${this.apiKey}`,
         },
         body: formData,
+        signal,
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -170,6 +173,7 @@ export class GroqWhisperProvider implements TranscriptionProvider {
       text?: string;
       duration?: number;
       segments?: Array<{ id?: number; start: number; end: number; text: string }>;
+      words?: TranscriptionResult['words'];
     };
 
     const segments: TranscriptionSegment[] = (data.segments || []).map((s) => ({
@@ -185,6 +189,7 @@ export class GroqWhisperProvider implements TranscriptionProvider {
       text: data.text || '',
       durationSec: typeof data.duration === 'number' ? data.duration : 0,
       paragraphs,
+      ...(options?.wordTimestamps && Array.isArray(data.words) ? { words: data.words } : {}),
     };
   }
 }

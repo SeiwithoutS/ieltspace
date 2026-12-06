@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 import { useEffect, useMemo, useRef, useState } from "react";
 import AttemptDoneSummary, {
   type DoneRecording,
@@ -7,7 +8,7 @@ import AttemptDoneSummary, {
 } from "../../components/attempts/AttemptDoneSummary";
 import DesktopOnly from "../../components/attempts/DesktopOnly";
 import WritingTextPopup from "../../components/attempts/WritingTextPopup";
-import { ConfirmDialog, Icon } from '../../components/shared/ui';
+import { Button, ConfirmDialog, Icon } from '../../components/shared/ui';
 import { getAttemptSync } from "../../lib/attempts/attempt-sync";
 import { clearAttemptDraft, draftKey, loadDraft } from "../../lib/attempts/attempt-storage";
 import {
@@ -28,6 +29,7 @@ import { downloadRecordingsZip, recordingErrorMessage } from "../../lib/attempts
 import { downloadWritingDocx, writingContentError } from "../../lib/attempts/writing-download";
 import { wsSectionsLabel } from "../../lib/learner/ws-history";
 import { cancellationText, formatGradingDate, gradingStatusName, useGradingBalance, type GradingRequest } from '../../lib/grading/grading';
+import { learnerResultPath } from "../../lib/grading/review";
 import { getAuthUser, navigate } from "../../lib/auth/auth";
 import { pendingKey, readPendingTexts, toUploadSummary } from "../../lib/attempts/writing-queue";
 import { WRITING_DEFAULT_MIN_WORDS, countWords, taskKeyOf, type WritingTaskKey } from "../../lib/attempts/writing-text";
@@ -436,6 +438,8 @@ function Body() {
           gradingLabel={gradingRequest?.status === 'CANCELLED' ? 'Gửi lại yêu cầu chấm' : undefined}
           notices={downloadError ? [...notices, downloadError] : notices}
           canGrade={canSend}
+          aiFeedbackAction={completed && hasContent && detail.mode === 'PRACTICE' && !sample ?
+            <Button onClick={() => navigate(learnerResultPath(detail.id))}><Icon name="sparkles" />Chấm bằng AI</Button> : undefined}
           onHome={() => navigate("StudentLanding")}
           onHistory={() => navigate("MyWS")}
         />

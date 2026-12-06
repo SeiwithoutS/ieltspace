@@ -59,6 +59,7 @@ const PATHS = {
   ),
   download: <path d="M12 4v12M7 11l5 5 5-5M4 20h16" />,
   play: <path d="M8 5l11 7-11 7z" />,
+  sparkles: <path d="M9 2l1.7 5.3L16 9l-5.3 1.7L9 16l-1.7-5.3L2 9l5.3-1.7L9 2zM18 13l1 3 3 1-3 1-1 3-1-3-3-1 3-1 1-3zM19 3v4M17 5h4" />,
 } satisfies Record<string, ReactNode>;
 
 export type IconName = keyof typeof PATHS;

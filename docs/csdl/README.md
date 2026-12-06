@@ -1,5 +1,17 @@
 # Chạy cấu trúc CSDL IELTSpace
 
+Chạy [30_ai_feedback_jobs.sql](30_ai_feedback_jobs.sql) sau 26, rồi chạy [31_ai_feedback_worker.sql](31_ai_feedback_worker.sql) và [32_ai_feedback_gemini_budget.sql](32_ai_feedback_gemini_budget.sql) trên cơ sở dữ liệu thử. Migration 31 bổ sung lease và số lần nhận job. Migration 32 lưu bộ đếm giới hạn Gemini dùng chung và thời điểm mở lại theo project/model.
+
+Chạy [33_weekly_grading_credits.sql](33_weekly_grading_credits.sql) trước bản backend dùng năm lượt chấm mỗi tuần. Migration giữ nguyên trạng thái lượt tuần hiện có ở ô số 1. Backend cấp các ô còn lại khi gửi chấm lần đầu trong tuần và liên kết job mới với lượt đã dùng.
+
+Chạy [34_ai_feedback_previous_transcript.sql](34_ai_feedback_previous_transcript.sql) sau migration 33. Cột mới giữ nhận xét bản chép lời cũ khi người học gửi chấm thêm audio. Các job hiện có giữ nguyên cho đến khi người học gửi yêu cầu.
+
+Chạy [35_ai_feedback_jobs_by_mode.sql](35_ai_feedback_jobs_by_mode.sql) sau migration 34. Khóa duy nhất dùng cả lượt kỹ năng và chế độ, cho phép lưu chấm bản chép lời và chấm Azure audio riêng. Job và lượt đã dùng trước đó được giữ.
+
+Chạy [36_ai_feedback_speaking_transcript.sql](36_ai_feedback_speaking_transcript.sql) sau migration 35. Cột mới lưu bản chép lời trong khi chấm và khi cần thử lại. Các job đã lưu giữ nguyên.
+
+Chạy [37_ai_feedback_repeat_transcription.sql](37_ai_feedback_repeat_transcription.sql) sau migration 36. Bổ sung chế độ phiên âm lại cho bài Speaking đã có kết quả. DB không cho gắn lượt chấm vào chế độ này.
+
 Chạy [29_exam_import_receipts.sql](29_exam_import_receipts.sql) trước khi triển khai luồng nhập XLSX đề thi nguyên tử. Migration bổ sung `import_batches.exam_receipt` để lưu kết quả, xác định lần gửi lặp và hoàn tác đúng phiên nhập. Cần bảng `import_batches` đã có đích Test, kỹ năng và form.
 
 Phần mục tiêu và Flashcard dùng [14_learner_study_history.sql](14_learner_study_history.sql) sau khi bảng người học và từ vựng đã có. Tệp tăng dần này lưu metadata của phiên và thêm chỉ mục lịch sử.

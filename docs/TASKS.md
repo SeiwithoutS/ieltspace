@@ -17,6 +17,8 @@ Chi tiết xem [báo cáo 28/11](PROGRESS/2026-11-28-tong-hop.md).
 
 [Kế hoạch và kết quả sáu đợt người học](PROGRESS/2026-11-20-tong-ket.md#kế-hoạch-và-kết-quả-sáu-đợt-người-học)
 
+[Backlog sau MVP cho chấm AI Speaking và Writing](intent/backlog-cham-diem-speaking-writing-ai.md).
+
 | Mã | Công việc | Phụ thuộc | Xong khi |
 |---|---|---|---|
 | AUTH-01 | Kiểm thử đăng ký, xác minh và recovery bằng email thật trên môi trường thử | SMTP, template và redirect đã cấu hình | Đăng nhập trước/sau xác minh đúng kết quả, link recovery chỉ dùng một lần, đăng nhập được bằng mật khẩu mới. |

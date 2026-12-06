@@ -13,6 +13,7 @@ type GradingSection = { id: string; number: number; prompt: string | null; instr
 type GradingRecording = { id: string; sectionId: string; number: number; durationMs: number | null };
 export type ReviewDetails = {
   attemptId: string; requestId: string | null; title: string; skill: Skill; status: RequestStatus | null;
+  mode?: 'PRACTICE' | 'REAL' | null;
   editable: boolean; learner: string; teacher: string | null; contentStatus: string; expiresAt: string | null;
   completedAt: string | null; requestedAt: string | null; assignedAt: string | null; cancelledAt: string | null;
   cancelReason: string | null; creditType: 'FREE_WEEKLY' | 'BONUS' | null; review: GradingReview | null;

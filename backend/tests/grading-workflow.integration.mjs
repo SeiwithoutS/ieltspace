@@ -32,7 +32,7 @@ test('CREDIT-01, GRADE-01/02/03, SPK-11, USER-01, NOTIF-01 trên PostgreSQL cô 
     for (const file of ['01_tao_cau_truc_moi.sql', '05_danh_muc_bo_de.sql', '06_quy_tac_cham_ws.sql',
       '14_learner_study_history.sql', '15_learner_activity.sql', '16_learner_checkins.sql',
       '18_ma_bao_mat_quan_tri.sql', '20_account_deletion.sql', '21_notifications_support_reports.sql',
-      '23_announcements_and_notification_settings.sql', '26_speaking_attempts.sql']) {
+      '23_announcements_and_notification_settings.sql', '26_speaking_attempts.sql', '30_ai_feedback_jobs.sql', '33_weekly_grading_credits.sql']) {
       await db.exec(await readFile(new URL('../../docs/csdl/' + file, import.meta.url), 'utf8'));
     }
     // Hàm xóa chỉ dùng user_id của bảng mời nhân sự cũ.
@@ -98,11 +98,11 @@ test('CREDIT-01, GRADE-01/02/03, SPK-11, USER-01, NOTIF-01 trên PostgreSQL cô 
     const credit = (await db.query('SELECT credit_type FROM public.support_credits WHERE id=$1', [await used(second.request.id)])).rows[0];
     assert.equal(credit.credit_type, 'FREE_WEEKLY');
     now = new Date(+now + 100);
-    assert.equal(await used((await grading.submit(alice, await attempt(alice))).request.id), equal);
-    await assert.rejects(grading.submit(alice, await attempt(alice)), { code: 'NO_GRADING_CREDIT' });
-    assert.equal((await grading.balance(alice)).free.count, 0);
+    const third = await grading.submit(alice, await attempt(alice));
+    assert.notEqual(await used(third.request.id), equal);
+    assert.equal((await grading.balance(alice)).free.count, 3);
     now = monday;
-    assert.deepEqual((await grading.balance(alice)).free, { count: 1, expiresAt: new Date(+monday + 7 * day) });
+    assert.deepEqual((await grading.balance(alice)).free, { count: 5, expiresAt: new Date(+monday + 7 * day) });
 
     const pending = await attempt(bob, { skill: 'SPEAKING', content: 'pending' });
     await assert.rejects(grading.submit(bob, pending), { code: 'RECORDINGS_PENDING' });
@@ -110,13 +110,13 @@ test('CREDIT-01, GRADE-01/02/03, SPK-11, USER-01, NOTIF-01 trên PostgreSQL cô 
     await assert.rejects(grading.submit(bob, await attempt(bob, { status: 'IN_PROGRESS' })), { code: 'ATTEMPT_NOT_COMPLETED' });
     await assert.rejects(grading.submit(bob, await attempt(bob, { expiry: now })), { statusCode: 410 });
     await assert.rejects(grading.submit(bob, body), { statusCode: 404 });
-    assert.equal((await grading.balance(bob)).free.count, 1);
+    assert.equal((await grading.balance(bob)).free.count, 5);
     await db.query(`UPDATE public.submission_contents SET recording_status='UPLOADED' WHERE skill_attempt_id=$1`, [pending]);
     await db.exec(`CREATE FUNCTION fail_grading_insert() RETURNS trigger LANGUAGE plpgsql AS $$
       BEGIN RAISE EXCEPTION 'test rollback after debit'; END $$;
       CREATE TRIGGER fail_grading_insert BEFORE INSERT ON public.grading_requests FOR EACH ROW EXECUTE FUNCTION fail_grading_insert();`);
     await assert.rejects(grading.submit(bob, pending), /test rollback after debit/);
-    assert.equal((await grading.balance(bob)).free.count, 1);
+    assert.equal((await grading.balance(bob)).free.count, 5);
     const beforeSubmit = (await db.query('SELECT content_status FROM public.skill_attempts WHERE id=$1', [pending])).rows[0];
     assert.equal(beforeSubmit.content_status, 'AVAILABLE');
     await db.exec('DROP TRIGGER fail_grading_insert ON public.grading_requests; DROP FUNCTION fail_grading_insert();');

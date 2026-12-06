@@ -3,6 +3,7 @@ import { prisma } from '../../lib/prisma.js';
 import { lockAccountWrites } from '../../shared/account-write-lock.js';
 import { writeAudit } from '../../shared/audit.js';
 import { HttpError } from '../../utils/http.js';
+import { claimGradingCredit, weeklyGradingCredits, weekWindow } from './grading-credits.js';
 
 export type GradingSkill = 'WRITING' | 'SPEAKING';
 type Status = 'WAITING_ASSIGNMENT' | 'ASSIGNED' | 'COMPLETED' | 'CANCELLED';
@@ -30,15 +31,6 @@ async function latestRequest(db: Tx, attemptId: string) {
   const [row] = await db.$queryRaw<Request[]>`SELECT ${requestColumns} FROM public.grading_requests g
     WHERE g.skill_attempt_id=${attemptId}::uuid ORDER BY (g.status<>'CANCELLED') DESC,g.requested_at DESC,g.id DESC LIMIT 1`;
   return row ?? null;
-}
-
-async function weekWindow(db: Tx, at: Date) {
-  const [week] = await db.$queryRaw<{ monday: string; start: Date; end: Date; bonusEnd: Date }[]>`
-    WITH w AS (SELECT date_trunc('week', ${at}::timestamptz AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS monday)
-    SELECT monday::text AS monday, monday::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh' AS start,
-      (monday+7)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh' AS "end",
-      (monday+14)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh' AS "bonusEnd" FROM w`;
-  return week;
 }
 
 async function assertRole(db: Tx, id: string, role: 'ADMIN' | 'LEARNER') {
@@ -97,12 +89,12 @@ export function createGradingService(db: typeof prisma = prisma, clock?: () => D
       const now = await currentTime(db);
       const week = await weekWindow(db, now);
       const bonus = availableBonusCredit(now);
-      const [row] = await db.$queryRaw<{ freeUsed: boolean; bonusCount: number; bonusExpires: Date | null }[]>`
-        SELECT COALESCE(bool_or(used_at IS NOT NULL) FILTER (WHERE credit_type='FREE_WEEKLY' AND week_start=${week.monday}::date),false) AS "freeUsed",
+      const [row] = await db.$queryRaw<{ freeUsed: number; bonusCount: number; bonusExpires: Date | null }[]>`
+        SELECT count(*) FILTER (WHERE used_at IS NOT NULL AND credit_type='FREE_WEEKLY' AND week_start=${week.monday}::date)::int AS "freeUsed",
           count(*) FILTER (WHERE ${bonus})::int AS "bonusCount",
           min(expires_at) FILTER (WHERE ${bonus}) AS "bonusExpires"
         FROM public.support_credits WHERE user_id=${userId}::uuid AND (week_start=${week.monday}::date OR expires_at>${now}::timestamptz)`;
-      return { free: { count: row.freeUsed ? 0 : 1, expiresAt: week.end },
+      return { free: { count: weeklyGradingCredits - row.freeUsed, expiresAt: week.end },
         bonus: { count: row.bonusCount, expiresAt: row.bonusExpires } };
     },
 
@@ -140,19 +132,10 @@ export function createGradingService(db: typeof prisma = prisma, clock?: () => D
         if (content.pending) throw new HttpError(409, 'RECORDINGS_PENDING', 'Bản ghi chưa tải lên xong. Hãy thử lại sau khi tải xong.');
         if (!content.usable) throw new HttpError(409, 'GRADING_CONTENT_MISSING', 'Bài chưa có bài viết hoặc bản ghi đã lưu để chấm.');
 
-        const week = await weekWindow(tx, now);
-        await tx.$executeRaw`INSERT INTO public.support_credits(user_id,credit_type,week_start,valid_from,expires_at)
-          VALUES (${userId}::uuid,'FREE_WEEKLY',${week.monday}::date,${week.start}::timestamptz,${week.end}::timestamptz)
-          ON CONFLICT (user_id,week_start) WHERE credit_type='FREE_WEEKLY' DO NOTHING`;
-        const [used] = await tx.$queryRaw<{ id: string }[]>`
-          UPDATE public.support_credits SET used_at=${now}::timestamptz WHERE id=(SELECT id FROM public.support_credits
-            WHERE user_id=${userId}::uuid AND used_at IS NULL AND valid_from<=${now}::timestamptz AND expires_at>${now}::timestamptz
-              AND (credit_type='BONUS' OR week_start=${week.monday}::date)
-            ORDER BY expires_at,credit_type='FREE_WEEKLY' DESC,id LIMIT 1 FOR UPDATE) RETURNING id`;
-        if (!used) throw new HttpError(409, 'NO_GRADING_CREDIT', 'Bạn đã hết lượt hỗ trợ chấm còn hiệu lực.');
+        const usedCredit = await claimGradingCredit(tx, userId, now);
         const [request] = await tx.$queryRaw<Request[]>`
           INSERT INTO public.grading_requests AS g(skill_attempt_id,used_credit_id,requested_at,assignment_deadline)
-          VALUES (${attemptId}::uuid,${used.id}::uuid,${now}::timestamptz,${now}::timestamptz + interval '72 hours')
+          VALUES (${attemptId}::uuid,${usedCredit}::uuid,${now}::timestamptz,${now}::timestamptz + interval '72 hours')
           RETURNING ${requestColumns}`;
         await tx.$executeRaw`UPDATE public.skill_attempts SET content_status='HELD' WHERE id=${attemptId}::uuid`;
         return { created: true, request };

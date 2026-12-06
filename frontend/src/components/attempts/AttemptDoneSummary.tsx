@@ -1,4 +1,5 @@
 import "./attempt.css";
+import type { ReactNode } from "react";
 import RecordingList, { attemptButton, type DoneRecording, type LoadAudio } from "./RecordingList";
 
 export type { DoneRecording };
@@ -48,6 +49,7 @@ export interface AttemptDoneSummaryProps {
   onSendGrading: () => void;
   /** Chưa chốt xong trên máy chủ thì chưa cho gửi chấm. */
   canGrade: boolean;
+  aiFeedbackAction?: ReactNode;
   gradingLabel?: string;
   gradingHint?: string;
   creditHint?: string;
@@ -224,6 +226,7 @@ export default function AttemptDoneSummary(props: AttemptDoneSummaryProps) {
         <button type="button" className={secondary} style={actionPadding} onClick={props.onHistory}>
           {"Lịch sử làm bài"}
         </button>
+        {props.aiFeedbackAction}
         <button
           type="button"
           className={primary}

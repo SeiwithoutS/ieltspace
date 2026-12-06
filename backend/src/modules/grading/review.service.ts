@@ -166,7 +166,8 @@ export function createReviewService(db: typeof prisma = prisma, storage: Recordi
           AND k.status='COMPLETED' AND e.skill IN ('WRITING','SPEAKING')`;
       if (!attempt) throw missing();
       const review = attempt.status === 'COMPLETED' && attempt.requestId ? await savedReview(db, attempt.requestId, true) : null;
-      return view(db, { ...attempt, teacher: review ? attempt.teacher : null }, review, false);
+      const details = await view(db, { ...attempt, teacher: review ? attempt.teacher : null }, review, false);
+      return { ...details, mode: attempt.mode };
     },
 
     async teacherAudio(teacherId: string, requestId: string, questionId: string) {

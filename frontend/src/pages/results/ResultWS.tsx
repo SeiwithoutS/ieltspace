@@ -1,9 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import PageLink from "../../components/navigation/PageLink";
 import LearnerHeader from "../../components/navigation/LearnerHeader";
 import RecordingList from "../../components/attempts/RecordingList";
 import { accentForeground } from "../../components/attempts/appearance";
-import { getRecordingUrl } from "../../lib/attempts/skill-attempts-api";
+import AiFeedbackJob from "../../components/grading/AiFeedbackJob";
+import { Chip, ConfirmDialog, Icon } from "../../components/shared/ui";
+import { getRecordingUrl, requestGrading } from "../../lib/attempts/skill-attempts-api";
+import { navigate } from "../../lib/auth/auth";
 import { downloadRecordingsZip, recordingErrorMessage } from "../../lib/attempts/recording-download";
 import { downloadWritingDocx, writingContentError } from "../../lib/attempts/writing-download";
 import { cancellationText, formatGradingDate, gradingStatusName } from "../../lib/grading/grading";
@@ -18,6 +21,10 @@ export default function ResultWS({ accent = "#2963CC", attemptId }: { accent?: s
   const [data, setData] = useState<ReviewDetails>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [confirmTeacher, setConfirmTeacher] = useState(false);
+  const [sendingTeacher, setSendingTeacher] = useState(false);
+  const [teacherError, setTeacherError] = useState("");
+  const teacherRequest = useRef(false);
   useEffect(() => {
     if (!attemptId) return;
     let active = true;
@@ -30,12 +37,36 @@ export default function ResultWS({ accent = "#2963CC", attemptId }: { accent?: s
   const scope = data && reviewScope(data);
   const available = !!data && hasReviewContent(data.contentStatus);
   const downloadable = available && (writing ? !!data.texts.length : !!data.recordings.length);
+  const aiAvailable = data?.attemptId === attemptId && data?.mode === 'PRACTICE';
   const review = data?.review;
   const publication = review?.publishedAt;
   const minWords = data?.sections.length === 1 ? data.sections[0].minWords : null;
   const contentLabel = data?.contentStatus === "HELD" ? "Đang tạm giữ" : !available ? "Hết hạn lưu"
     : data?.expiresAt ? `đến ${formatReviewDay(data.expiresAt)}` : "Còn lưu";
   const usedCredit = data?.creditType === "FREE_WEEKLY" ? "lượt miễn phí" : data?.creditType === "BONUS" ? "lượt bonus" : null;
+  const canSendTeacher = !!data && !writing && downloadable && (data.status === null || data.status === "CANCELLED");
+
+  function openTeacherGrading() {
+    if (!canSendTeacher) { navigate("MyWS"); return; }
+    setTeacherError("");
+    setConfirmTeacher(true);
+  }
+
+  async function sendTeacherGrading() {
+    if (!data || !canSendTeacher || teacherRequest.current) return;
+    teacherRequest.current = true;
+    setSendingTeacher(true);
+    setTeacherError("");
+    try {
+      await requestGrading(data.attemptId, data.status === "CANCELLED" ? data.requestId ?? undefined : undefined);
+      navigate("MyWS");
+    } catch (failure) {
+      setTeacherError(failure instanceof Error ? failure.message : "Chưa gửi được yêu cầu chấm.");
+    } finally {
+      teacherRequest.current = false;
+      setSendingTeacher(false);
+    }
+  }
 
   async function download() {
     if (!data || busy) return;
@@ -64,14 +95,14 @@ export default function ResultWS({ accent = "#2963CC", attemptId }: { accent?: s
           {error && <div role="alert" className={hint}>{error}</div>}
           {!data && !error && <div role="status">{attemptId ? "Đang tải kết quả…" : "Chọn một bài trong lịch sử luyện tập."}</div>}
           {data && <>
-            <div className="flex justify-between [align-items:flex-end] gap-4">
-              <div>
+            <div className="flex flex-wrap items-end justify-between gap-4">
+              <div className="min-w-0 break-words">
                 <h1 className="m-0 [font-size:28px] [line-height:1.25] [letter-spacing:-0.02em] attempt-sans [letter-spacing:-0.015em]">
                   {review ? `Kết quả ${scope}` : scope}
                 </h1>
                 <div className="[font-size:15px] [color:var(--attempt-text-706473)] mt-1">{data.title}</div>
               </div>
-              <div className="flex [gap:10px]">
+              <div className="flex flex-wrap items-center [gap:10px]">
                 <span className="inline-flex items-center [gap:6px] [height:26px] [padding:0_10px] rounded-full [border:1.5px_solid_var(--attempt-line-d6d4d0)] [background:var(--attempt-bg-dcede2)] [color:var(--attempt-text-2e6a48)] [font-size:13px] font-semibold whitespace-nowrap">
                   {review && <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" /></svg>}
                   {data.status ? gradingStatusName[data.status] : "Đã lưu"}
@@ -83,21 +114,42 @@ export default function ResultWS({ accent = "#2963CC", attemptId }: { accent?: s
                 </button>}
               </div>
             </div>
-            <div className="flex [border:1.5px_solid_var(--attempt-line-d6d4d0)] [border-radius:22px] [background:var(--attempt-bg-ffffff)] [box-shadow:0_1px_2px_rgba(53,_38,_55,_0.04),_0_6px_16px_rgba(53,_38,_55,_0.07)] overflow-hidden">
+            <div className="grid grid-cols-2 gap-px overflow-hidden rounded-[22px] border-[1.5px] border-solid border-[var(--attempt-line-d6d4d0)] bg-[var(--attempt-line-d6d4d0)] shadow-[var(--ui-shadow-card)] lg:grid-cols-4">
               {[
-                { title: data.rubric?.scope === "FULL_SKILL" ? "Band kỹ năng" : "Điểm", value: review?.overall?.toFixed(1) ?? "—",
+                { title: data.rubric?.scope === "FULL_SKILL" ? "Band giáo viên" : "Điểm giáo viên", value: review?.overall?.toFixed(1) ?? "—",
                   detail: data.rubric?.scope === "SECTION" ? `đánh giá cho ${scope}` : null },
                 { title: writing ? "Số từ" : "Bản ghi", value: available ? writing ? data.texts.reduce((sum, text) => sum + text.wordCount, 0) : data.recordings.length : "—",
                   detail: minWords ? `yêu cầu từ ${minWords}` : null },
                 { title: "Công bố", value: publication ? formatReviewDay(publication) : "—",
                   detail: usedCredit && `yêu cầu đã dùng ${usedCredit}` },
                 { title: "Nội dung bài", value: contentLabel, detail: review ? "Điểm và nhận xét vẫn xem được sau hạn lưu" : null },
-              ].map((item, index) => <div key={item.title} className={`[flex:1_1_0] [padding:18px_22px] ${index ? "[border-left:1.5px_solid_var(--attempt-line-d6d4d0)]" : ""}`}>
+              ].map(item => <div key={item.title} className="min-w-0 break-words bg-[var(--attempt-bg-ffffff)] px-3 py-4 sm:px-5">
                 <div className={hint}>{item.title}</div>
                 <div className="[font-size:28px] font-bold [letter-spacing:-0.02em] [line-height:1.25] font-sans tabular-nums [letter-spacing:-0.015em]">{item.value}</div>
                 {item.detail && <div className={hint}>{item.detail}</div>}
               </div>)}
             </div>
+            {aiAvailable && <section className={`${card} grid min-w-0 gap-4`} aria-labelledby="ai-feedback-heading">
+              <div className="flex min-w-0 items-start gap-3">
+                <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--ui-accent-soft)] text-[var(--ui-accent)]">
+                  <Icon name="sparkles" size={20} />
+                </span>
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 id="ai-feedback-heading" className={`${heading} m-0`}>Chấm bằng AI</h2>
+                    <Chip size="sm">Điểm tham khảo</Chip>
+                  </div>
+                </div>
+              </div>
+              <AiFeedbackJob key={data.attemptId} attempt={data.attemptId} writing={writing} hasContent={downloadable} onTeacherGrading={openTeacherGrading} />
+            </section>}
+            <ConfirmDialog open={confirmTeacher} onClose={() => { if (!teacherRequest.current) setConfirmTeacher(false); }}
+              label="Xác nhận gửi yêu cầu chấm" title="Gửi giáo viên chấm" icon={<Icon name="send" size={20} />}
+              confirmLabel={sendingTeacher ? "Đang gửi…" : "Gửi yêu cầu"} confirmDisabled={sendingTeacher}
+              onConfirm={() => void sendTeacherGrading()}>
+              Bài “{data.title}” sẽ được gửi cho giáo viên chấm và dùng một lượt chấm.
+              {teacherError && <p role="alert" className="mt-2 text-[var(--ui-danger)]">{teacherError}</p>}
+            </ConfirmDialog>
             <div className="flex flex-wrap gap-6 items-start">
               <div className="[flex:1.5_1_420px] min-w-0 flex flex-col gap-6">
                 <div className={card}>

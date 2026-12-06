@@ -7,6 +7,7 @@ import { startSampleMediaCleanupWorker } from './jobs/sample-media-cleanup.js';
 import { startVocabularyImageCleanupWorker } from './jobs/vocabulary-image-cleanup.js';
 import { runGradingDispatch } from './jobs/grading-dispatch.js';
 import { startCleanupWorker } from './jobs/cleanup-worker.js';
+import { startAiFeedbackWorker } from './jobs/ai-feedback-worker.js';
 import { createLrSessions } from './modules/attempts/lr-sessions.service.js';
 import { prisma } from './lib/prisma.js';
 let dispatching = false;
@@ -28,6 +29,7 @@ let stopLrFinalization: ReturnType<typeof startCleanupWorker> | undefined;
 let stopAttemptCleanup: ReturnType<typeof startAttemptCleanupWorker> | undefined;
 let stopSampleMediaCleanup: ReturnType<typeof startSampleMediaCleanupWorker> | undefined;
 let stopVocabularyImageCleanup: ReturnType<typeof startVocabularyImageCleanupWorker> | undefined;
+let stopAiFeedback: ReturnType<typeof startAiFeedbackWorker>;
 const server = app.listen(env.port, () => {
   console.log(`Backend: http://localhost:${env.port}/api`);
   if (!closing) stopLrFinalization = startCleanupWorker(createLrSessions(prisma).finalizeExpired, 5_000, 'LR attempt finalization');
@@ -36,6 +38,7 @@ const server = app.listen(env.port, () => {
   if (settings.ATTEMPT_CLEANUP_WORKER_ENABLED && !closing) stopAttemptCleanup = startAttemptCleanupWorker();
   if (settings.SAMPLE_MEDIA_CLEANUP_WORKER_ENABLED && !closing) stopSampleMediaCleanup = startSampleMediaCleanupWorker();
   if (settings.VOCABULARY_IMAGE_CLEANUP_WORKER_ENABLED && !closing) stopVocabularyImageCleanup = startVocabularyImageCleanupWorker();
+  if (!closing) stopAiFeedback = startAiFeedbackWorker();
 });
 const dispatchTimer = settings.NOTIFICATION_WORKER_ENABLED ? setInterval(() => void dispatch(), 30_000).unref() : undefined;
 const gradingTimer = settings.GRADING_WORKER_ENABLED ? setInterval(grade, 30_000).unref() : undefined;
@@ -46,7 +49,7 @@ const shutdown = () => {
   clearInterval(gradingTimer);
   server.close(() => {
     void Promise.allSettled([
-      stopLrFinalization?.(), stopAttemptCleanup?.(), stopSampleMediaCleanup?.(), stopVocabularyImageCleanup?.(), gradingDispatch,
+      stopLrFinalization?.(), stopAttemptCleanup?.(), stopSampleMediaCleanup?.(), stopVocabularyImageCleanup?.(), stopAiFeedback?.(), gradingDispatch,
     ]).then(() => process.exit(0));
   });
   setTimeout(() => process.exit(1), 10_000).unref();

@@ -52,7 +52,7 @@ export function createAiFeedbackQueue({ db = prisma, sampleIds, process, clock =
   const allowed = sampleIds && [...new Set(sampleIds)].map(id => Prisma.sql`${id}::uuid`);
   const sampleFilter = allowed?.length ? Prisma.sql`AND j.skill_attempt_id IN (${Prisma.join(allowed)})` : Prisma.empty;
   const processable = azureOnly ? Prisma.sql`j.mode='SPEAKING_AZURE'`
-    : Prisma.sql`(j.mode IN ('SPEAKING_TRANSCRIPT','SPEAKING_AUDIO','SPEAKING_RETRANSCRIPTION') OR (${writingEnabled} AND j.mode='WRITING_TEXT'))`;
+    : Prisma.sql`(j.mode IN ('SPEAKING_TRANSCRIPT','SPEAKING_AUDIO','SPEAKING_AZURE','SPEAKING_RETRANSCRIPTION') OR (${writingEnabled} AND j.mode='WRITING_TEXT'))`;
 
   async function expire() {
     const now = clock();

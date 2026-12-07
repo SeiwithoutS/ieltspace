@@ -70,10 +70,9 @@ export function createAttemptsRouter(deps?: Partial<AttemptsDeps> & {
     const id = feedbackAttemptId(req.params);
     const { mode, retryFailedAt } = parse(aiFeedbackRequestSchema, req.body ?? {});
     const result = await aiFeedback.submit(uid(req), id, mode, (selected, rubricRuleId) => {
-      if (selected === 'SPEAKING_AZURE') {
-        throw new HttpError(409, 'AI_FEEDBACK_AUDIO_IN_DEVELOPMENT', 'Tính năng chấm bản ghi âm bằng AI đang phát triển. Vui lòng gửi giáo viên chấm.');
+      if (selected === 'SPEAKING_AUDIO' || selected === 'SPEAKING_AZURE') {
+        throw new HttpError(409, 'AI_FEEDBACK_MODE_RETIRED', 'Vui lòng gửi bản ghi âm cho giáo viên chấm.');
       }
-      if (selected === 'SPEAKING_AUDIO') throw new HttpError(409, 'AI_FEEDBACK_MODE_RETIRED', 'Hãy gửi chấm bản chép lời hoặc gửi giáo viên chấm.');
       if (selected !== 'WRITING_TEXT' && (!env.AI_FEEDBACK_GROQ_FREE_TIER_CONFIRMED ||
           !(env.GROQ_API_KEY_PILOT || env.GROQ_API_KEY)?.trim())) {
         throw new HttpError(503, 'FEEDBACK_PROVIDER_UNAVAILABLE', 'Dịch vụ phiên âm Speaking chưa sẵn sàng.');

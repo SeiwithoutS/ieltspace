@@ -2,7 +2,7 @@
 
 ## Phạm vi và trạng thái
 
-IELTSpace có chấm AI cho bài viết Writing và bản chép lời Speaking ở lượt Luyện tập đã lưu. Học viên mở **Chấm bằng AI** từ lịch sử hoặc trang hoàn thành. Speaking hiện bản chép lời theo từng câu trước phần nhận xét. Bài Speaking đã chấm mà thiếu toàn văn có thể phiên âm lại bản ghi còn hạn miễn lượt. **Chấm bản ghi âm** hiện hộp thoại **Tính năng đang phát triển** và dẫn tới xác nhận gửi đúng bài cho giáo viên. Quỹ có năm lượt mỗi tuần, dùng chung cho giáo viên và AI. Kết quả AI đã lưu vẫn đọc được. Supabase chính đã có migration 30–37. Azure đã qua kiểm thử giả lập và đang chờ resource F0 để chạy mẫu thật.
+IELTSpace có chấm AI cho bài viết Writing và bản chép lời Speaking ở lượt Luyện tập đã lưu. Học viên mở **Chấm bằng AI** từ lịch sử hoặc trang hoàn thành. Speaking hiện bản chép lời theo từng câu trước phần nhận xét. Bài Speaking đã chấm mà thiếu toàn văn có thể phiên âm lại bản ghi còn hạn miễn lượt. Từ 07/12/2026, **Chấm bản ghi âm** mở thẳng hộp thoại **Chuyển sang chấm giáo viên**. Xác nhận gửi đúng bài và dùng một lượt khi yêu cầu được nhận. Quỹ có năm lượt mỗi tuần, dùng chung cho giáo viên và AI. Supabase chính đã có migration 30–37.
 
 Giao diện học viên dùng nhãn **Chấm bằng AI**, **Bản chép lời** và **Bản ghi âm**. Thông tin model và nguồn phiên âm vẫn lưu trong dữ liệu kết quả để đối chiếu kỹ thuật. Writing dùng rubric `writing-task-v4`. Backend xoay key, chuyển model khi cần và xử lý hết quota theo phản hồi Gemini. Với job Writing còn hạn bị lỗi dịch vụ, **Chấm lại bằng AI** chạy lại đúng yêu cầu và giữ lượt đã dùng. Ca Gemini thật trên Edge đã xác nhận chấm lại thành công và đọc đúng kết quả sau F5.
 
@@ -22,7 +22,7 @@ Giao diện học viên dùng nhãn **Chấm bằng AI**, **Bản chép lời** 
 | AI-S-02 | Worker dùng Groq Whisper cho bản ghi Speaking đã lưu. Đã xác nhận đúng Part, câu và bản ghi, cùng ca lỗi quyền, MIME, upload, kho và hết hạn. Đã đo tỷ lệ lỗi từ trên bộ đối chứng tổng hợp nhỏ. |
 | AI-S-03 | Nhận xét từ transcript theo Part, kiểm dẫn chứng trích đúng câu. Có nhận xét mạch ý, từ vựng và ngữ pháp. Chế độ này không có điểm phát âm, độ trôi chảy hay band Speaking toàn bài. |
 | AI-S-04 | Job Speaking hiện Part, bản chép lời theo từng câu, trích dẫn và lý do thiếu điểm sau F5. Nguồn phiên âm được lưu trong dữ liệu job. Đối chiếu với giáo viên còn mở. |
-| AI-S-05 | Đã thử xử lý bản ghi WebM/Opus, MP4/AAC và WAV. Azure lưu điểm thang 100 theo từng câu trong phản hồi giả lập. Nút audio của học viên dẫn tới giáo viên trong lúc chờ thử Azure thật. |
+| AI-S-05 | Đã thử xử lý bản ghi WebM/Opus, MP4/AAC và WAV. Điểm audio thang 100 nằm trong kết quả thử trước đây. Chấm bản ghi âm hiện dùng luồng gửi giáo viên. |
 | AI-S-06 | Kết quả Speaking cũ vẫn giữ phạm vi band và bằng chứng đã lưu. Luồng đang dùng chấm bản chép lời, có điểm từ vựng và ngữ pháp nếu đủ bằng chứng. Band tổng Speaking mới cần hiệu chuẩn từ dữ liệu audio. |
 | AI-S-07 | Có công cụ hiệu chuẩn và bài kiểm nhiễu tổng hợp. Thiếu bộ Speaking có đủ ba Part, bản chép lời, phiếu chấm độc lập và biến thể giọng Việt, micro thật, tiếng nền. |
 | AI-W-01 | Lấy đề, form, nội dung từng Task và ảnh Task 1 Academic từ đúng phiên bản đã lưu. Có bộ ca biểu đồ, bản đồ, quy trình, General và dữ liệu cũ hoặc thiếu. |
@@ -344,13 +344,67 @@ Chủ bài Speaking luyện tập đã có nhận xét AI và bản ghi còn h�
 
 - Job trên Supabase vẫn chờ chủ bài bấm **Chấm lại bằng AI**. Lượt gọi thật dùng bài tự tạo.
 
+### Chuyển bản ghi Speaking sang chấm giáo viên ngày 07/12/2026
+
+- Nút **Chấm bản ghi âm** mở một hộp thoại xác nhận, ghi rõ giáo viên sẽ nghe bản ghi và yêu cầu dùng một lượt. Học viên xác nhận để gửi đúng bài qua API chấm giáo viên. Nút gửi xuất hiện với bài có bản ghi đủ điều kiện gửi.
+- Hai chế độ job AI bản ghi âm cũ bị chặn khi tạo mới. Worker kết thúc job audio đang chờ khi đến lượt xử lý và giữ lịch sử kết quả để đọc.
+
+| Kiểm tra | Môi trường | Kết quả |
+|---|---|---|
+| Hủy, hết lượt, xác nhận, mở lại | Edge 158, dữ liệu thử giả lập | Bấm từ bàn phím mở một hộp thoại. Hủy không gửi. Hết lượt hiện lỗi. Xác nhận khi còn lượt gửi một POST chấm giáo viên, số dư từ 4 xuống 3 và giữ sau F5. |
+| API, hàng đợi và lượt chấm | PostgreSQL cô lập | 43 kiểm thử backend và build hai phần đạt. Hai chế độ AI audio từ chối yêu cầu mới trước khi tính lượt. Chấm giáo viên vẫn dùng cơ chế chống gửi trùng hiện có. |
+
+### Gửi bài Speaking thật và chia sẻ phần tham khảo với giáo viên ngày 07/12/2026
+
+- Bản chép lời đã phiên âm lại từ file ghi âm được hiển thị trong mục **Nhận xét bản chép lời trước đây**. Bài Cambridge IELTS Academic 18, Test 1, Speaking Part 2 có một bản ghi và một bản chép lời đã lưu. Phần phiên âm lại dùng job cũ và không sử dụng lượt.
+- Phiếu của giáo viên được giao có mục **Nhận xét AI và bản chép lời** trong khung bài làm hiện có. API chỉ trả nội dung đúng phạm vi Part, cho phiếu được phép đọc và khi bản ghi còn hạn. Dữ liệu tham khảo không điền vào phiếu điểm giáo viên.
+
+| Kiểm tra | Môi trường | Kết quả |
+|---|---|---|
+| Gửi bài Speaking Part 2 thật và tải lại | Edge 158, app và Supabase chính | Có một yêu cầu chấm, số lượt từ 5 xuống 4. Lịch sử hiện **Chờ phân công** ngay sau gửi. Sau F5, yêu cầu đã sang **Đang chấm** do worker phân công. F5 cũng mở lại được toàn văn trong mục nhận xét cũ. |
+| Phiếu dành cho giáo viên được giao | Service đọc đúng phiếu trên Supabase chính, giao diện Edge dùng dữ liệu giả lập | Service trả một bản ghi, một transcript và một nhóm nhận xét Part 2. Giao diện kiểm được accordion sau F5 và ô điểm giáo viên vẫn trống. |
+| Quyền đọc và giới hạn nội dung | PostgreSQL cô lập | 43 kiểm thử backend đạt. Kiểm giáo viên khác bị từ chối, Part ngoài phạm vi không được trả, phiếu hết hạn không trả nội dung tham khảo. Build hai phần thành công. |
+
+### Gộp bản chép lời và căn menu lịch sử ngày 07/12/2026
+
+- Gộp bản chép lời đã lưu, dữ liệu phiên âm lại và dữ liệu cũ vào một khung **Bản chép lời gốc** theo câu. Ưu tiên câu có toàn văn và dùng bản từ lần chấm hiện tại khi đã có. Nhận xét cũ vẫn mở trong mục riêng.
+- Nút ba chấm của lịch sử Writing/Speaking căn theo mép phải của cột thao tác trong cả dòng có nút gửi và dòng đã gửi giáo viên.
+- Kiểm trên Edge với bài Part 2 đã gửi. Sau khi mở nhận xét cũ, chỉ còn một khung toàn văn. Bốn menu của bảng lịch sử cùng tọa độ mép phải, gồm bài chưa gửi và bài đang chấm. Mở menu vẫn có các thao tác đã có. Build frontend đạt.
+
+### Rà soát toàn bộ luồng chấm trước khi commit ngày 07/12/2026
+
+#### Công việc đã thực hiện
+
+- Đối chiếu thay đổi trên nhánh `THuong` với bản đang có trên GitHub. Kiểm từ yêu cầu của học viên đến worker AI, phân công giáo viên, lưu nháp, công bố, lịch sử và kết quả sau F5. Cập nhật hợp đồng API về worker hiện tại, các migration 30–37 và trạng thái của đánh giá bản ghi âm.
+- Kiểm Supabase chính của IELTSpace bằng giao dịch chỉ đọc. Dấu hiệu schema 30–37 có đủ, gồm lease, số lần xử lý, lịch sử transcript, khóa theo chế độ và lượt tuần. Chín bảng liên quan bật RLS và không cấp quyền đọc/ghi trực tiếp cho `anon` hoặc `authenticated`.
+
+#### Kiểm tra và bằng chứng
+
+| Kiểm tra | Môi trường | Kết quả |
+|---|---|---|
+| Build, kiểu dữ liệu và các bộ kiểm | Backend và frontend, PostgreSQL cô lập | Typecheck backend và hai build đạt. Backend cô lập có 183 ca đạt, 5 ca bỏ qua do thiếu cấu hình dịch vụ/cơ sở dữ liệu riêng. Frontend có 196 ca đạt. Lượt chạy backend rộng ban đầu có 5 ca quản lý đề trong ba tệp lỗi kết nối PostgreSQL, sau đó đã tách các ca đó khỏi lượt chạy cô lập. |
+| Writing AI, gửi giáo viên, lưu nháp và công bố | Edge 158, API thật trên PostgreSQL cô lập, Gemini giả lập | Chấm lại Writing giữ ID job và lượt. Gửi giáo viên hai lần tạo một yêu cầu và dùng một lượt. Phân công, F5 đọc lại nháp và công bố đạt. Học viên tải lại thấy điểm giáo viên 8.0 và band AI 7.0 tách riêng. |
+| Speaking, lịch sử và phiếu giáo viên | Edge 158 và kiểm thử PostgreSQL cô lập | Gửi giáo viên đúng bài, hủy giữ lượt, hết lượt báo lỗi, F5 không gửi lại. Bản chép lời hiển thị một lần, phiên âm lại không dùng lượt, giáo viên được giao đọc đúng Part và phần tham khảo không điền vào ô chấm. Bộ backend kiểm tiếp tranh lượt, phân công, thu hồi quyền, trùng yêu cầu, hủy và hoàn bonus. |
+| Phiên âm Groq thật | Một WAV Speaking tổng hợp 8,74 giây | Bản chép lời khớp fixture, API mất khoảng 2,2 giây. 34 ca của bộ W/S tích hợp đạt ở lần chạy này. |
+| Gemini thật | Writing Task 2 tự tạo, Edge, PostgreSQL cô lập | Model 3.5 Flash-Lite trả HTTP 503. Ca chạy riêng 3.6 Flash không nhận được phản hồi thành công. 3.8 Flash vượt thời gian chờ. Cả ba đưa job về `RETRY_SCHEDULED`, lý do `TEMPORARY_UNAVAILABLE`. Luồng tự đổi key/model đã được kiểm bằng phản hồi giả lập trong bộ tích hợp. |
+| Toàn vẹn dữ liệu chấm | Supabase chính, chỉ đọc | Không thấy trùng job AI, trùng yêu cầu giáo viên đang mở, lượt dùng chung cho hai yêu cầu, phiên âm lại bị tính lượt, job quá hạn xử lý, phiếu quá hạn phân công hoặc phiếu hoàn tất thiếu bản công bố. Bài Speaking Part 2 đã thử vẫn có một phiếu `ASSIGNED`, đã dùng một lượt, và một job phiên âm lại miễn lượt. |
+
+#### Phần còn mở
+
+- Chưa xác nhận Gemini thật trả kết quả thành công trong đợt rà này. Việc lưu nháp, công bố và chấm thử dùng dữ liệu cô lập. Ca kiểm Supabase chính chỉ đọc.
+
+### Khôi phục chấm Writing khi Gemini trả 503 ngày 07/12/2026
+
+- Ca trước sửa tái hiện HTTP 503 ở model chính. Model tiếp theo dùng hết thời hạn chờ chung và worker lên lịch thử lại trước khi đến các lựa chọn còn lại.
+- Backend thử thêm một khóa khi gặp 408 hoặc 5xx. Mỗi lần gọi có tối đa 15 giây. Khi một lần gọi quá thời gian hoặc mất kết nối, backend chuyển model trong giới hạn chung của bước nhận xét. Model dự phòng ưu tiên là `gemini-3.1-flash-lite`, đã phản hồi khi hai model Flash khác gặp 503 hoặc quá thời gian. Hợp đồng điểm, số lượt và giao diện giữ nguyên.
+
+| Kiểm tra | Môi trường | Kết quả |
+|---|---|---|
+| Gửi chấm Writing bằng Gemini thật | Edge 158.0.4370.61, một Task 2 tự tạo, API và PostgreSQL cô lập | Một yêu cầu dùng một lượt, từ 5 xuống 4. Model chính trả HTTP 200. Task 2 đạt 7.0, bốn tiêu chí lần lượt 6, 7, 7, 7. Kiểm bốn nhận xét và 12 trích dẫn nguyên văn. F5 đọc lại đúng ID và toàn bộ kết quả, với một POST duy nhất. |
+| Xoay khóa và đổi model khi gặp 503 | Cùng bài Task 2 trên Edge, lỗi đầu chuỗi mô phỏng và cuộc gọi dự phòng thật | Khi các lựa chọn đầu trả 503 mô phỏng, key số 2 nhận HTTP 200 thật từ `gemini-3.1-flash-lite`. Một ca nhận xét thiếu dẫn chứng để trống tiêu chí từ vựng theo hợp đồng. Ca chạy lại có khoảng chờ tự động vì Gemini quá thời gian, rồi hoàn tất cùng job với điểm 5, 7, 7, 7 và band Task 2 là 6.5. Kiểm bốn nhận xét và tám trích dẫn nguyên văn. Sau F5 vẫn còn đúng trạng thái và toàn bộ kết quả, số lượt 5 xuống 4 với một lần gửi. |
+| Điều phối khi gặp 503 và quá thời gian | Backend build và typecheck, bộ kiểm chấm Writing, Speaking và giáo viên | 56 ca đạt, gồm thử khóa thứ hai, bỏ qua model phản hồi chậm và dừng khi hết thời hạn chung. |
+
 ## Phần còn mở
-
-### Azure Speech F0
-
-- Luồng học viên chấm bản ghi đang dẫn tới giáo viên. Để thử mẫu, đăng ký Azure nếu chưa có subscription, mở Azure Portal và tìm **Azure AI services → Speech → Create**. Chọn resource group, vùng và **Free F0**. Kiểm tra tier trong **Review + create** rồi mở resource đã tạo. [Đăng ký Azure Free](https://azure.microsoft.com/en-us/pricing/purchase-options/azure-account) · [Tạo Speech resource](https://microsoftlearning.github.io/AI-102-AIEngineer/Instructions/07-speech.html) · [Bảng giá](https://azure.microsoft.com/en-us/pricing/details/speech/).
-- Lấy một key ở **Keys and Endpoint**, điền `AZURE_SPEECH_KEY`, `AZURE_SPEECH_REGION` và `AZURE_SPEECH_FREE_TIER_CONFIRMED=true` trong `backend/.env`. Region dùng mã như `southeastasia`. [Mã vùng](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/regions).
-- Ca Azure thật cần xác nhận hai chỉ số thang 100 trên tệp mẫu. Việc quy sang band cần tập bài có điểm giáo viên ở cùng phạm vi và tỷ lệ trả kết quả đủ căn cứ.
 
 ### Tương thích với kết quả đã lưu
 
@@ -372,7 +426,7 @@ Chủ bài Speaking luyện tập đã có nhận xét AI và bản ghi còn h�
 - [Backlog](../intent/backlog-cham-diem-speaking-writing-ai.md) · [Điều kiện mở thử](../intent/dieu-kien-mo-thu-cham-ai.md) · [Hợp đồng v1](../intent/hop-dong-phan-hoi-ai-ws-v1.md) · [API](../API.md#lưu-yêu-cầu-và-kết-quả-chấm-ai-ws).
 - Backend, từ thư mục `backend`: `npm run typecheck`, `npm run build`, đặt `SAMPLE_TEST_PGLITE_MODULE` rồi chạy `node --test tests/ws-attempts.integration.mjs tests/gemini-feedback-pilot.integration.mjs`. Bộ đầy đủ local chạy thêm unit test và các integration test tương thích.
 - Frontend, từ thư mục `frontend`: `npm run build` và `node --import ../backend/node_modules/tsx/dist/loader.mjs --test tests/*.test.mjs`.
-- Đợt hiện tại trên Edge dùng `node .tmp/qa-speaking-audio-development-edge.mjs` để thử chuyển sang chấm giáo viên trên bài mẫu. Sau khi có resource F0, `node .tmp/qa-azure-speaking-sample.mjs` dùng bản ghi tổng hợp để kiểm tra phản hồi thật.
+- Đợt 07/12 trên Edge dùng `node .tmp/qa-speaking-audio-teacher-edge.mjs` để thử popup và chuyển sang chấm giáo viên trên bài mẫu.
 - Bản kiểm đoạn nghe và phục hồi mạng trên máy hiện tại: `node .tmp/qa-ai-edge-fixed.mjs`. Bản Chrome dùng `QA_CHROME=1` và `node .tmp/qa-ai-chrome-fixed.mjs`. Chỉ đo WER với `node .tmp/qa-groq-transcript-wer.mjs` khi gói Groq Free còn quota.
 
 ## Phụ lục báo cáo theo từng đợt

@@ -47,7 +47,6 @@ export default function ResultWS({ accent = "#2963CC", attemptId }: { accent?: s
   const canSendTeacher = !!data && !writing && downloadable && (data.status === null || data.status === "CANCELLED");
 
   function openTeacherGrading() {
-    if (!canSendTeacher) { navigate("MyWS"); return; }
     setTeacherError("");
     setConfirmTeacher(true);
   }
@@ -141,13 +140,14 @@ export default function ResultWS({ accent = "#2963CC", attemptId }: { accent?: s
                   </div>
                 </div>
               </div>
-              <AiFeedbackJob key={data.attemptId} attempt={data.attemptId} writing={writing} hasContent={downloadable} onTeacherGrading={openTeacherGrading} />
+              <AiFeedbackJob key={data.attemptId} attempt={data.attemptId} writing={writing} hasContent={downloadable}
+                onTeacherGrading={canSendTeacher ? openTeacherGrading : undefined} />
             </section>}
             <ConfirmDialog open={confirmTeacher} onClose={() => { if (!teacherRequest.current) setConfirmTeacher(false); }}
-              label="Xác nhận gửi yêu cầu chấm" title="Gửi giáo viên chấm" icon={<Icon name="send" size={20} />}
-              confirmLabel={sendingTeacher ? "Đang gửi…" : "Gửi yêu cầu"} confirmDisabled={sendingTeacher}
+              label="Chuyển sang chấm giáo viên" title="Chuyển sang chấm giáo viên" icon={<Icon name="send" size={20} />}
+              confirmLabel={sendingTeacher ? "Đang gửi…" : "Gửi giáo viên chấm"} confirmDisabled={sendingTeacher}
               onConfirm={() => void sendTeacherGrading()}>
-              Bài “{data.title}” sẽ được gửi cho giáo viên chấm và dùng một lượt chấm.
+              Giáo viên sẽ nghe bản ghi âm của bài “{data.title}” và chấm trực tiếp theo tiêu chí IELTS. Gửi yêu cầu dùng 1 lượt chấm.
               {teacherError && <p role="alert" className="mt-2 text-[var(--ui-danger)]">{teacherError}</p>}
             </ConfirmDialog>
             <div className="flex flex-wrap gap-6 items-start">

@@ -302,7 +302,7 @@ test('W/S đã lưu: quyền, phạm vi, đếm phiên và chạy lại job dọ
         assert.deepEqual((await send('get', { id: s })).body.result, prior.result);
         const creditsUsed = async () => (await db.query('SELECT count(*)::int AS used FROM public.support_credits WHERE used_at IS NOT NULL')).rows[0].used;
         const beforeAudio = await creditsUsed();
-        await assert.rejects(send('post', audioRequest), { statusCode: 409, code: 'AI_FEEDBACK_AUDIO_IN_DEVELOPMENT' });
+        await assert.rejects(send('post', audioRequest), { statusCode: 409, code: 'AI_FEEDBACK_MODE_RETIRED' });
         assert.equal((await readAudio()).body.status, 'NOT_REQUESTED');
         assert.equal(await creditsUsed(), beforeAudio);
         // Fixtures use the service to verify existing Azure results stay readable while learner submission is closed.

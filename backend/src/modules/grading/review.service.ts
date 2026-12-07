@@ -5,6 +5,7 @@ import { lockAccountWrites } from '../../shared/account-write-lock.js';
 import { HttpError } from '../../utils/http.js';
 import { CONTENT_RETENTION_DAYS, DOWNLOAD_URL_TTL_SECONDS, effectiveContentStatus, readWsSections } from '../attempts/attempts.schemas.js';
 import { countWords } from '../attempts/attempts.service.js';
+import { readSpeakingReference } from './ai-feedback.service.js';
 import { revokeIfIdle, type GradingSkill } from './grading.service.js';
 import { aggregationSchema, calculateReview, roundingSchema, type Criterion, type ReviewInput, type Score, type ScoreGroup } from './review-rubric.js';
 
@@ -42,11 +43,12 @@ const missing = () => new HttpError(404, 'GRADING_REQUEST_NOT_FOUND', 'Không t�
 const noRubric = () => new HttpError(409, 'GRADING_RUBRIC_UNAVAILABLE', 'Bài chưa có quy tắc chấm phù hợp với phạm vi đã làm.');
 const expired = () => new HttpError(410, 'CONTENT_EXPIRED', 'Nội dung bài đã hết hạn lưu.');
 
-async function teacherAttempt(db: Tx, teacherId: string, requestId: string, lock = false) {
+async function teacherAttempt(db: Tx, teacherId: string, requestId: string, lock: boolean | 'share' = false) {
+  const lockClause = lock === 'share' ? Prisma.sql`FOR SHARE OF g,k` : lock ? Prisma.sql`FOR UPDATE OF g,k` : Prisma.empty;
   const [row] = await db.$queryRaw<Attempt[]>`SELECT ${columns} FROM ${source}
     JOIN public.grading_requests g ON g.skill_attempt_id=k.id ${staffJoins}
     WHERE g.id=${requestId}::uuid AND g.teacher_id=${teacherId}::uuid AND t.role='TEACHER' AND t.status='ACTIVE'
-      AND e.skill IN ('WRITING','SPEAKING') ${lock ? Prisma.sql`FOR UPDATE OF g,k` : Prisma.empty}`;
+      AND e.skill IN ('WRITING','SPEAKING') ${lockClause}`;
   if (!row) throw missing();
   return row;
 }
@@ -150,11 +152,17 @@ export function createReviewService(db: typeof prisma = prisma, storage: Recordi
   }
 
   return {
-    async teacherView(teacherId: string, requestId: string) {
-      const attempt = await teacherAttempt(db, teacherId, requestId);
-      if (attempt.status === 'ASSIGNED' && attempt.canEdit) return view(db, attempt, await savedReview(db, requestId), true);
-      if (attempt.status === 'COMPLETED' && attempt.ratingPublished) return view(db, attempt, await savedReview(db, requestId, true), false);
-      throw missing();
+    teacherView(teacherId: string, requestId: string) {
+      return db.$transaction(async tx => {
+        const attempt = await teacherAttempt(tx, teacherId, requestId, 'share');
+        const editable = attempt.status === 'ASSIGNED' && attempt.canEdit;
+        if (!editable && !(attempt.status === 'COMPLETED' && attempt.ratingPublished)) throw missing();
+        const details = await view(tx, attempt, await savedReview(tx, requestId, !editable), editable);
+        if (attempt.skill !== 'SPEAKING' || !details.recordings.length) return details;
+        const speakingReference = await readSpeakingReference(tx, attempt.attemptId, attempt.examSkillId,
+          details.sections.map(section => section.number), new Set(details.recordings.map(recording => recording.id)));
+        return { ...details, speakingReference };
+      });
     },
 
     async learnerView(learnerId: string, attemptId: string) {

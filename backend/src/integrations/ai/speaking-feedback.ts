@@ -62,7 +62,7 @@ export function createGeminiFeedbackClient({
   const usedModels = new Set<string>();
   return {
     get model() { return [...usedModels].join(', ') || model; },
-    async generate(instruction: string, parts: GeminiPart[], responseJsonSchema: object, timeoutMs = 25_000) {
+    async generate(instruction: string, parts: GeminiPart[], responseJsonSchema: object, timeoutMs = 55_000) {
       if (testKey !== undefined && !testKey.trim()) throw new HttpError(503, 'FEEDBACK_UNAVAILABLE', `Dịch vụ nhận xét ${skill} chưa được cấu hình.`);
       const maxOutputTokens = 4096;
       const payload = {
@@ -73,14 +73,15 @@ export function createGeminiFeedbackClient({
       let response: Response;
       let usedModel = model;
       try {
-        const signal = AbortSignal.timeout(timeoutMs);
+        const deadline = AbortSignal.timeout(timeoutMs);
         const send = (candidateModel: string, key: string) =>
           request(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(candidateModel)}:generateContent`, {
-            method: 'POST', redirect: 'error', signal,
+            method: 'POST', redirect: 'error',
+            signal: testKey === undefined ? AbortSignal.any([deadline, AbortSignal.timeout(15_000)]) : deadline,
             headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
             body: JSON.stringify(payload),
           });
-        if (testKey === undefined) ({ response, model: usedModel } = await pilot.request(model, send));
+        if (testKey === undefined) ({ response, model: usedModel } = await pilot.request(model, send, deadline));
         else response = await send(model, testKey.trim());
       } catch (error) {
         if (error instanceof HttpError) throw error;

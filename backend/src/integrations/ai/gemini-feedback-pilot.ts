@@ -5,8 +5,8 @@ import { prisma } from '../../lib/prisma.js';
 import { HttpError } from '../../utils/http.js';
 
 type Key = { project: string; secret: string };
-export const geminiFeedbackModels = ['gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.8-flash',
-  'gemini-3.1-flash-lite', 'gemini-2.5-flash-lite'];
+export const geminiFeedbackModels = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.6-flash',
+  'gemini-3.8-flash', 'gemini-2.5-flash-lite'];
 const keyRefs = z.array(z.object({
   project: z.string().regex(/^[a-z][a-z0-9-]{2,62}$/),
   keyEnv: z.string().regex(/^GEMINI_API_KEY(?:_[A-Z0-9_]+)?$/),
@@ -63,22 +63,40 @@ export function createGeminiFeedbackPilot({ db = prisma, keys, fallbackModels = 
     if (!keys.some(key => !invalidKeys.has(key))) throw unavailable();
   }
 
-  async function request(preferredModel: string, send: (model: string, key: string) => Promise<Response>) {
+  async function request(preferredModel: string, send: (model: string, key: string) => Promise<Response>, signal?: AbortSignal) {
     assertConfigured();
     let quota = false;
     let temporary = false;
     for (const model of new Set([preferredModel, ...fallbackModels])) {
+      signal?.throwIfAborted();
       const cooldowns = await db.$queryRaw<{ project: string }[]>`SELECT project
         FROM public.ai_feedback_gemini_cooldowns WHERE model=${model} AND retry_at>${clock()}::timestamptz`;
       const blocked = new Set(cooldowns.map(row => row.project));
+      let retriedServiceError = false;
       for (const key of keys) {
         if (invalidKeys.has(key)) continue;
         if (blocked.has(key.project)) {
           quota = true;
           continue;
         }
-        const response = await send(model, key.secret);
+        signal?.throwIfAborted();
+        let response: Response;
+        try {
+          response = await send(model, key.secret);
+        } catch (error) {
+          signal?.throwIfAborted();
+          if (!(error instanceof TypeError) && !(error instanceof Error && error.name === 'TimeoutError')) throw error;
+          temporary = true;
+          break;
+        }
         if (response.ok) return { response, model };
+        if (response.status === 408 || response.status >= 500) {
+          void response.body?.cancel().catch(() => undefined);
+          temporary = true;
+          if (retriedServiceError) break;
+          retriedServiceError = true;
+          continue;
+        }
         const parsed = providerDetails.safeParse(await response.json().catch(() => null));
         const error = parsed.success ? parsed.data.error : undefined;
         const details = error?.details ?? [];
@@ -101,10 +119,6 @@ export function createGeminiFeedbackPilot({ db = prisma, keys, fallbackModels = 
           continue;
         }
         if (response.status === 403 || response.status === 404) continue;
-        if (response.status === 408 || response.status >= 500) {
-          temporary = true;
-          break;
-        }
         throw new HttpError(422, 'FEEDBACK_PROVIDER_FAILED', 'Gemini từ chối định dạng yêu cầu nhận xét.');
       }
     }

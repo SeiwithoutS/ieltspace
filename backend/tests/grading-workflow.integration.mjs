@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
+import { speaking } from './fixtures/ai-feedback.mjs';
 
 const pgModule = process.env.SAMPLE_TEST_PGLITE_MODULE;
 const day = 86_400_000;
@@ -32,7 +33,9 @@ test('CREDIT-01, GRADE-01/02/03, SPK-11, USER-01, NOTIF-01 trên PostgreSQL cô 
     for (const file of ['01_tao_cau_truc_moi.sql', '05_danh_muc_bo_de.sql', '06_quy_tac_cham_ws.sql',
       '14_learner_study_history.sql', '15_learner_activity.sql', '16_learner_checkins.sql',
       '18_ma_bao_mat_quan_tri.sql', '20_account_deletion.sql', '21_notifications_support_reports.sql',
-      '23_announcements_and_notification_settings.sql', '26_speaking_attempts.sql', '30_ai_feedback_jobs.sql', '33_weekly_grading_credits.sql']) {
+      '23_announcements_and_notification_settings.sql', '26_speaking_attempts.sql', '30_ai_feedback_jobs.sql', '33_weekly_grading_credits.sql',
+      '34_ai_feedback_previous_transcript.sql', '35_ai_feedback_jobs_by_mode.sql', '36_ai_feedback_speaking_transcript.sql',
+      '37_ai_feedback_repeat_transcription.sql']) {
       await db.exec(await readFile(new URL('../../docs/csdl/' + file, import.meta.url), 'utf8'));
     }
     // Hàm xóa chỉ dùng user_id của bảng mời nhân sự cũ.
@@ -277,14 +280,29 @@ test('CREDIT-01, GRADE-01/02/03, SPK-11, USER-01, NOTIF-01 trên PostgreSQL cô 
     assert.equal(result.review.scores[0].comment, 'Mở rộng ví dụ');
     assert.equal((await db.query('SELECT band_score::float8 AS band FROM public.skill_attempts WHERE id=$1', [writingId])).rows[0].band, 7.5);
 
+    const [{ exam_skill_id: partialExamSkill }] = (await db.query('SELECT exam_skill_id FROM public.skill_attempts WHERE id=$1', [partialId])).rows;
+    const group = speaking.result.groups[0];
+    const archivedSpeaking = { ...speaking.result, groups: [group, { ...group, sectionNumber: 2 }] };
+    const restoredTranscript = { questionId: 'p1q0', source: 'GROQ_WHISPER', status: 'FINAL', revision: null, text: 'A restored sample.' };
+    await db.query(`INSERT INTO public.ai_feedback_jobs (skill_attempt_id,exam_skill_id,mode,sections,status,details,previous_transcript)
+      VALUES ($1,$2,'SPEAKING_AUDIO',ARRAY[1,2],'FAILED','{"reason":"INPUT_UNAVAILABLE","retryable":false}',$3::jsonb),
+        ($1,$2,'SPEAKING_RETRANSCRIPTION',ARRAY[1,2],'COMPLETED',$4::jsonb,NULL)`, [partialId, partialExamSkill,
+      JSON.stringify({ result: archivedSpeaking }),
+      JSON.stringify({ result: null, transcripts: [restoredTranscript, { ...restoredTranscript, questionId: 'p2q0' }] })]);
     const partial = await reviews.teacherView(teacher1, partialRequest);
     assert.equal(partial.rubric.scope, 'SECTION');
     assert.deepEqual(partial.rubric.groups.map(group => group.number), [1, 3]);
+    assert.deepEqual(partial.speakingReference.transcripts, [restoredTranscript]);
+    assert.deepEqual(partial.speakingReference.result.groups, [group]);
+    assert.equal((await reviews.learnerView(speaker, partialId)).speakingReference, undefined);
+    await assert.rejects(reviews.teacherView(teacher2, partialRequest), { statusCode: 404 });
     assert.match((await reviews.teacherAudio(teacher1, partialRequest, 'p3q0')).url, /p3q0.webm\?ttl=/);
     await assert.rejects(reviews.teacherAudio(teacher1, partialRequest, 'p2q0'), { statusCode: 404 });
     await assert.rejects(reviews.teacherAudio(teacher2, partialRequest, 'p3q0'), { statusCode: 404 });
     const partialScores = scoresFor(partial.rubric, group => group.number === 1 ? 6 : 7);
     assert.equal((await reviews.save(teacher1, partialRequest, { scores: partialScores, generalComment: 'Speaking Part 1 và 3' }, true)).overall, 6.5);
+    assert.equal((await createReviewService(sql, storage, () => new Date(+now + 15 * day))
+      .teacherView(teacher1, partialRequest)).speakingReference, undefined);
     assert.equal((await db.query('SELECT band_score FROM public.skill_attempts WHERE id=$1', [partialId])).rows[0].band_score, null);
     const realDate = (await db.query('SELECT now() AS current')).rows[0].current;
     await db.query(`UPDATE public.grading_reviews SET published_at=$1 WHERE grading_request_id=$2`, [realDate, writingRequest]);

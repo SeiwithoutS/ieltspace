@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button, ConfirmDialog, Icon, SegmentedTabs } from '../shared/ui';
-import { recordingLabel } from '../../lib/attempts/recording-files';
+import { compareRecordingIds, recordingLabel } from '../../lib/attempts/recording-files';
 import { ApiError } from '../../lib/shared/api';
 import { navigate } from '../../lib/auth/auth';
 import { useGradingBalance } from '../../lib/grading/grading';
@@ -101,7 +101,7 @@ function EvidenceItem({ evidence, playback, play }: {
   </li>;
 }
 
-function JobResult({ result, mode, attempt }: { result: Result; mode: Mode; attempt: string }) {
+export function JobResult({ result, mode, attempt }: { result: Result; mode: Mode; attempt: string }) {
   const writing = mode === 'WRITING_TEXT';
   const part = writing ? 'Task' : 'Part';
   const [selected, setSelected] = useState(() => new URLSearchParams(location.hash.split('?')[1]).get('aiTask'));
@@ -202,8 +202,8 @@ function JobResult({ result, mode, attempt }: { result: Result; mode: Mode; atte
   </>;
 }
 
-function TranscriptPanel({ rows, legacy, restored }: { rows: TranscriptSource[]; legacy?: boolean; restored?: boolean }) {
-  const heading = restored ? 'Bản chép lời phiên âm lại' : 'Bản chép lời gốc';
+export function TranscriptPanel({ rows, legacy }: { rows: TranscriptSource[]; legacy?: boolean }) {
+  const heading = 'Bản chép lời gốc';
   return <section className={panel} aria-label={heading}>
     <h2 className="m-0 text-base font-semibold">{heading}</h2>
     {rows.length ? <ul className="m-0 mt-3 grid list-none gap-3 p-0">
@@ -218,34 +218,30 @@ function TranscriptPanel({ rows, legacy, restored }: { rows: TranscriptSource[];
 }
 
 export default function AiFeedback({ attempt, writing, hasContent, onTeacherGrading }: {
-  attempt: string; writing: boolean; hasContent: boolean; onTeacherGrading: () => void;
+  attempt: string; writing: boolean; hasContent: boolean; onTeacherGrading?: () => void;
 }) {
   const balance = useGradingBalance(true);
-  const [showAudioDevelopment, setShowAudioDevelopment] = useState(false);
+  const [restoration, setRestoration] = useState<Job>();
+  const [archiveRows, setArchiveRows] = useState<TranscriptSource[]>();
   return <div className="grid min-w-0 gap-3">
     {balance.credits && <p className={hint}>
       Còn {balance.credits.free.count} lượt tuần và {balance.credits.bonus.count} lượt bonus, dùng chung với chấm giáo viên.
     </p>}
     {writing ? <AiFeedbackJob attempt={attempt} mode="WRITING_TEXT" balance={balance} hasContent={hasContent} /> : <>
       <AiFeedbackJob attempt={attempt} mode="SPEAKING_TRANSCRIPT" balance={balance} hasContent={hasContent}
-        onAudio={() => setShowAudioDevelopment(true)} />
+        onAudio={onTeacherGrading} restoration={restoration} setRestoration={setRestoration} archiveRows={archiveRows} />
       <AiFeedbackJob attempt={attempt} mode="SPEAKING_AZURE" balance={balance} />
-      <AiFeedbackJob attempt={attempt} mode="SPEAKING_AUDIO" balance={balance} />
-      <ConfirmDialog open={showAudioDevelopment} onClose={() => setShowAudioDevelopment(false)}
-        onConfirm={() => { setShowAudioDevelopment(false); onTeacherGrading(); }}
-        label="Tính năng đang phát triển" title="Tính năng đang phát triển"
-        icon={<Icon name="sparkles" size={20} />} cancelLabel="Đóng" confirmLabel="Chuyển sang chấm giáo viên">
-        Phần chấm bản ghi âm bằng AI đang phát triển. Bạn có thể gửi bản ghi đã lưu cho giáo viên chấm.
-      </ConfirmDialog>
+      <AiFeedbackJob attempt={attempt} mode="SPEAKING_AUDIO" balance={balance} setArchiveRows={setArchiveRows} />
     </>}
   </div>;
 }
 
-function AiFeedbackJob({ attempt, mode, balance, hasContent = false, onAudio }: {
+function AiFeedbackJob({ attempt, mode, balance, hasContent = false, onAudio, restoration, setRestoration, archiveRows, setArchiveRows }: {
   attempt: string; mode: Mode; balance: ReturnType<typeof useGradingBalance>; hasContent?: boolean; onAudio?: () => void;
+  restoration?: Job; setRestoration?: (job: Job | undefined) => void;
+  archiveRows?: TranscriptSource[]; setArchiveRows?: (rows: TranscriptSource[] | undefined) => void;
 }) {
   const [job, setJob] = useState<Job>();
-  const [restoration, setRestoration] = useState<Job>();
   const [restoreError, setRestoreError] = useState('');
   const [reading, setReading] = useState(true);
   const [sending, setSending] = useState(false);
@@ -283,6 +279,8 @@ function AiFeedbackJob({ attempt, mode, balance, hasContent = false, onAudio }: 
         if (!current) return;
         retries = 0;
         setJob(next);
+        const savedArchiveRows = 'transcripts' in next ? next.transcripts : undefined;
+        setArchiveRows?.(savedArchiveRows?.length ? savedArchiveRows : 'previousTranscript' in next ? next.previousTranscript?.transcripts : undefined);
         setReadError('');
         if (!archived && next.status === 'FAILED' && !(next.mode === 'WRITING_TEXT' && next.reason === 'BUDGET_EXHAUSTED') &&
           shownFailedJob.current !== `${next.jobId}:${next.updatedAt}`) {
@@ -295,7 +293,7 @@ function AiFeedbackJob({ attempt, mode, balance, hasContent = false, onAudio }: 
         let delay = archived ? undefined : pollDelay(next);
         const hasTranscript = 'transcripts' in next && next.transcripts?.some(row => row.text);
         if (mode === 'SPEAKING_TRANSCRIPT' && (!hasContent || next.status === 'EXPIRED' || hasTranscript)) {
-          setRestoration(undefined);
+          setRestoration?.(undefined);
           setRestoreError('');
         } else if (mode === 'SPEAKING_TRANSCRIPT' && delay === undefined) {
           try {
@@ -303,11 +301,11 @@ function AiFeedbackJob({ attempt, mode, balance, hasContent = false, onAudio }: 
             if (!current) return;
             restorationReadFailures = 0;
             if (saved.status !== 'NOT_REQUESTED') setRestoreError('');
-            setRestoration(saved);
+            setRestoration?.(saved);
             delay = pollDelay(saved);
           } catch (error) {
             if (!current) return;
-            if (error instanceof ApiError && (error.status === 404 || error.status === 410)) setRestoration(undefined);
+            if (error instanceof ApiError && (error.status === 404 || error.status === 410)) setRestoration?.(undefined);
             else if (restorationReadFailures++ < 3) delay = 3000;
             else setRestoreError('Chưa kiểm tra được bản chép lời phiên âm lại.');
           }
@@ -323,7 +321,8 @@ function AiFeedbackJob({ attempt, mode, balance, hasContent = false, onAudio }: 
           return;
         }
         setJob(undefined);
-        setRestoration(undefined);
+        setArchiveRows?.(undefined);
+        setRestoration?.(undefined);
         setReadError(describeError(error));
         if (!archived && gradingUnavailable(error)) setShowFailure(true);
       } finally {
@@ -332,7 +331,7 @@ function AiFeedbackJob({ attempt, mode, balance, hasContent = false, onAudio }: 
     }
     void read();
     return () => { current = false; clearTimeout(timer); };
-  }, [attempt, mode, archived, hasContent, check, sending, visible]);
+  }, [attempt, mode, archived, hasContent, check, sending, visible, setRestoration, setArchiveRows]);
 
   function readAgain() {
     balance.reload();
@@ -353,7 +352,7 @@ function AiFeedbackJob({ attempt, mode, balance, hasContent = false, onAudio }: 
     setSendError('');
     setRestoreError('');
     try {
-      if (canRestore) setRestoration(await fetchJob(attempt, 'SPEAKING_RETRANSCRIPTION', true));
+      if (canRestore) setRestoration?.(await fetchJob(attempt, 'SPEAKING_RETRANSCRIPTION', true));
       else setJob(await fetchJob(attempt, mode, true, retryFailedAt));
     } catch (error) {
       if (canRestore) setRestoreError(describeError(error));
@@ -372,7 +371,6 @@ function AiFeedbackJob({ attempt, mode, balance, hasContent = false, onAudio }: 
   const result = job && 'result' in job ? job.result : null;
   const transcripts = job && 'transcripts' in job ? job.transcripts : undefined;
   const previousTranscript = job && 'previousTranscript' in job ? job.previousTranscript : undefined;
-  const sources = transcripts?.length ? transcripts : previousTranscript?.transcripts;
   const restored = restoration && 'transcripts' in restoration ? restoration.transcripts : undefined;
   const scope = !job ? '' : job.scope.kind === 'FULL_SKILL' ? 'Toàn bài'
     : job.scope.sections.map(section => `${writing ? 'Task' : 'Part'} ${section}`).join(' · ');
@@ -385,12 +383,16 @@ function AiFeedbackJob({ attempt, mode, balance, hasContent = false, onAudio }: 
           : result ? 'Kết quả chấm kết hợp trước đây' : 'Nhận xét bản chép lời trước đây'}
       </summary>
       <div className="mt-3 grid min-w-0 gap-3">
-        {!!sources?.length && <TranscriptPanel rows={sources} />}
         {result && <JobResult result={result} mode={mode} attempt={attempt} />}
         {previousTranscript && <JobResult result={previousTranscript.result} mode="SPEAKING_TRANSCRIPT" attempt={attempt} />}
       </div>
     </details>;
   }
+  const transcriptByQuestion = new Map<string, TranscriptSource>();
+  for (const row of [...(archiveRows ?? []), ...(restored ?? []), ...(transcripts ?? [])]) {
+    if (row.text || !transcriptByQuestion.get(row.questionId)?.text) transcriptByQuestion.set(row.questionId, row);
+  }
+  const transcriptRows = [...transcriptByQuestion.values()].sort((a, b) => compareRecordingIds(a.questionId, b.questionId));
   const showRefresh = !!(readError || sendError || restoreError || (job && (pollDelay(job) !== undefined || (job.status === 'FAILED' && !retryFailedAt))) ||
     (restoration && pollDelay(restoration) !== undefined));
 
@@ -422,8 +424,7 @@ function AiFeedbackJob({ attempt, mode, balance, hasContent = false, onAudio }: 
       </div>}
       {(readError || sendError || restoreError) && <p role="alert" className="m-0 text-sm text-[var(--ui-danger)]">{readError || sendError || restoreError}</p>}
     </section>
-    {!!restored?.length ? <TranscriptPanel rows={restored} restored />
-      : !writing && (sources?.length || result) && <TranscriptPanel rows={sources ?? []} legacy={!!result} />}
+    {!writing && hasContent && (transcriptRows.length > 0 || result) && <TranscriptPanel rows={transcriptRows} legacy={!!result} />}
     {job && result && <JobResult key={job.jobId} result={result} mode={job.mode} attempt={attempt} />}
     <ConfirmDialog open={showFailure} onClose={() => setShowFailure(false)}
       onConfirm={() => navigate('MyWS')} label="Chấm AI đang gặp sự cố" title="Chấm AI đang gặp sự cố"

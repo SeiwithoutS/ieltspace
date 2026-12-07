@@ -125,7 +125,7 @@ export default function MyWS() {
         onSelect: () => navigate(learnerResultPath(row.id)),
       });
     }
-    return <div className="ws-row-actions">
+    return <div className="ws-row-actions [&>.ui-menu-btn]:ms-auto">
       {primary && <button type="button" disabled={!!busy}
         className={primary.kind === 'view' ? 'learner-study-button' : 'learner-study-button learner-study-primary'}
         onClick={() => run(row, primary)}>{working ? busy.text : primary.label}</button>}

@@ -104,4 +104,28 @@ test('Gemini provider on isolated PostgreSQL', { skip: !pgModule }, async t => {
       Response.json({ error: { message: `Raw ${primary.secret}`, details: [{ reason: 'API_KEY_EXPIRED' }] } }, { status: 403 })),
       error => error.code === 'FEEDBACK_PROVIDER_UNAVAILABLE' && !JSON.stringify(error).includes(primary.secret));
   });
+
+  await t.test('503 tries a second key and a slow backup leaves time for another model', async () => {
+    const pilot = create([primary, backup, alternate], { fallbackModels: ['slow-fallback', 'healthy-fallback'] });
+    const calls = [];
+    const result = await pilot.request('overloaded-primary', async (model, key) => {
+      calls.push([model, key]);
+      if (model === 'overloaded-primary') return new Response(null, { status: 503 });
+      if (model === 'slow-fallback') throw new DOMException('Provider attempt timed out', 'TimeoutError');
+      return ok();
+    });
+    assert.equal(result.model, 'healthy-fallback');
+    assert.deepEqual(calls, [['overloaded-primary', primary.secret], ['overloaded-primary', backup.secret],
+      ['slow-fallback', primary.secret], ['healthy-fallback', primary.secret]]);
+
+    const controller = new AbortController();
+    const stopped = new DOMException('Request deadline reached', 'TimeoutError');
+    let attempts = 0;
+    await assert.rejects(pilot.request('overloaded-primary', async () => {
+      attempts++;
+      controller.abort(stopped);
+      throw stopped;
+    }, controller.signal), error => error === stopped);
+    assert.equal(attempts, 1);
+  });
 });

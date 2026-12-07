@@ -54,6 +54,7 @@ const result = z.object({
     latencyMs: z.number().int().nonnegative(), totalTokens: z.number().int().nonnegative().nullable(),
   }).strict().optional(),
 }).strict();
+export { result as aiFeedbackResultSchema };
 
 const base = z.object({
   schemaVersion: z.literal(1), skillAttemptId: id, mode: aiFeedbackModeSchema,

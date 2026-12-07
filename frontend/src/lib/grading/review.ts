@@ -3,6 +3,7 @@ import { gradingSkillName, type RequestStatus, type Skill } from './grading';
 import { wsSectionsLabel } from '../learner/ws-history';
 import type { DoneRecording } from '../../components/attempts/RecordingList';
 import { compareRecordingIds, formatRecordingLength, recordingLabel } from '../attempts/recording-files';
+import type { Result, TranscriptSource } from './ai-feedback-api';
 
 export type GradingScore = { sectionId: string | null; criterionId: string; score: number; comment?: string | null };
 export type GradingReview = {
@@ -19,6 +20,7 @@ export type ReviewDetails = {
   cancelReason: string | null; creditType: 'FREE_WEEKLY' | 'BONUS' | null; review: GradingReview | null;
   sections: GradingSection[]; texts: { sectionId: string; number: number; text: string; wordCount: number }[];
   recordings: GradingRecording[];
+  speakingReference?: { result: Result | null; transcripts: TranscriptSource[] };
   rubric: {
     scope: 'FULL_SKILL' | 'SECTION';
     criteria: { id: string; name: string; description: string | null; weight: number; minimum: number; maximum: number; step: number }[];

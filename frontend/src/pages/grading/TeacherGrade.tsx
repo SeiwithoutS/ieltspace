@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import AdminTopbar from "../../components/navigation/AdminTopbar";
 import TeacherSidebar from "../../components/navigation/TeacherSidebar";
 import RecordingList from "../../components/attempts/RecordingList";
+import { JobResult, TranscriptPanel } from "../../components/grading/AiFeedbackJob";
 import { styleOf, cssText } from "../../lib/shared/styles";
 import { formatGradingDate, gradingSkillName } from "../../lib/grading/grading";
 import { getTeacherAudio, getTeacherReview, hasReviewContent, reviewRecordings, reviewScope,
@@ -52,6 +53,9 @@ export default function TeacherGrade({ requestId }: { requestId?: string }) {
   const shownSections = data?.sections.filter(section => !group?.sectionId || section.id === group.sectionId) ?? [];
   const shownTexts = data?.texts.filter(text => shownSections.some(section => section.id === text.sectionId)) ?? [];
   const recordings = reviewRecordings(data?.recordings.filter(item => shownSections.some(section => section.id === item.sectionId)) ?? []);
+  const reference = data?.speakingReference;
+  const referenceRows = reference?.transcripts.filter(row => recordings.some(recording => recording.id === row.questionId)) ?? [];
+  const referenceGroups = reference?.result?.groups.filter(group => shownSections.some(section => section.number === group.sectionNumber)) ?? [];
   const scopeStyle = badge + "border:1.5px solid #D6D4D0;background:#FFFFFF;color:#352637;";
   const published = data?.review?.status === "PUBLISHED";
   const aggregate = data?.review?.overall;
@@ -103,6 +107,14 @@ export default function TeacherGrade({ requestId }: { requestId?: string }) {
                           : data.skill === "WRITING" ? shownTexts.map(text => <div key={text.sectionId}>{text.text}</div>)
                             : <RecordingList key={groupIndex} items={recordings} loadAudio={async id => (await getTeacherAudio(requestId!, id)).url} />}
                       </div>
+                      {reference && (referenceRows.length > 0 || referenceGroups.length > 0) && <details>
+                        <summary className="cursor-pointer text-sm font-semibold">Nhận xét AI và bản chép lời</summary>
+                        <div className="mt-3 grid min-w-0 gap-3">
+                          {referenceRows.length > 0 && <TranscriptPanel rows={referenceRows} />}
+                          {reference.result && referenceGroups.length > 0 && <JobResult result={{ ...reference.result, groups: referenceGroups }}
+                            mode="SPEAKING_TRANSCRIPT" attempt={data.attemptId} />}
+                        </div>
+                      </details>}
                     </div>
                   </div>
                 </div>

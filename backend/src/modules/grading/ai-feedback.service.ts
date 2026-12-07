@@ -5,7 +5,8 @@ import { lockAccountWrites } from '../../shared/account-write-lock.js';
 import { HttpError } from '../../utils/http.js';
 import { readWritingTexts, type WritingTextRecord } from '../attempts/attempts.repository.js';
 import { readWsSections } from '../attempts/attempts.schemas.js';
-import { aiFeedbackModeSchema, aiFeedbackResponseSchema, type AiFeedbackResponse } from './ai-feedback-contract.js';
+import { aiFeedbackModeSchema, aiFeedbackResponseSchema, aiFeedbackResultSchema, speakingTranscriptsSchema,
+  type AiFeedbackResponse, type SpeakingTranscripts } from './ai-feedback-contract.js';
 import { claimGradingCredit } from './grading-credits.js';
 import { assembleWritingTasks, type DownloadWritingImage, type WritingExamSection } from './writing-feedback-input.js';
 
@@ -112,6 +113,39 @@ function response(job: Job, update?: Record<string, unknown>, updatedAt = job.up
 
 function contentAvailable(attempt: Attempt, now: Date) {
   return attempt.contentStatus === 'HELD' || (attempt.contentStatus === 'AVAILABLE' && !!attempt.expiresAt && attempt.expiresAt > now);
+}
+
+export async function readSpeakingReference(client: Client, attemptId: string, examSkillId: string,
+  sections: number[], recordingIds: ReadonlySet<string>) {
+  const rows = await client.$queryRaw<{
+    mode: Mode; result: unknown; transcripts: unknown; previousResult: unknown; previousTranscripts: unknown;
+  }[]>`SELECT mode, details->'result' AS result, COALESCE(transcript_rows, details->'transcripts') AS transcripts,
+      previous_transcript->'result' AS "previousResult", previous_transcript->'transcripts' AS "previousTranscripts"
+    FROM public.ai_feedback_jobs
+    WHERE skill_attempt_id=${attemptId}::uuid AND exam_skill_id=${examSkillId}::uuid AND status<>'EXPIRED'
+      AND mode IN ('SPEAKING_TRANSCRIPT','SPEAKING_RETRANSCRIPTION','SPEAKING_AUDIO')`;
+  const current = rows.find(row => row.mode === 'SPEAKING_TRANSCRIPT');
+  const restored = rows.find(row => row.mode === 'SPEAKING_RETRANSCRIPTION');
+  const archived = rows.find(row => row.mode === 'SPEAKING_AUDIO');
+  const byQuestion = new Map<string, SpeakingTranscripts[number]>();
+  for (const rows of [archived?.previousTranscripts, restored?.transcripts, current?.transcripts]) {
+    const parsed = speakingTranscriptsSchema.safeParse(rows);
+    if (!parsed.success) continue;
+    for (const row of parsed.data) {
+      if (row.text && row.status === 'FINAL' && sections.includes(Number(row.questionId[1])) && recordingIds.has(row.questionId)) {
+        byQuestion.set(row.questionId, row);
+      }
+    }
+  }
+  const parsed = aiFeedbackResultSchema.safeParse(current?.result ?? archived?.previousResult);
+  const groups = parsed.success ? parsed.data.groups.filter(group => group.sectionNumber !== null && sections.includes(group.sectionNumber)) : [];
+  const result = parsed.success && groups.length ? { ...parsed.data, groups: groups.map(group => ({
+    ...group, criteria: group.criteria.map(item => ({ ...item,
+      evidence: item.evidence.filter(evidence => evidence.kind === 'TRANSCRIPT_QUOTE' && recordingIds.has(evidence.questionId)),
+    })),
+  })) } : null;
+  const transcripts = [...recordingIds].flatMap(id => byQuestion.get(id) ?? []);
+  return result || transcripts.length ? { result, transcripts } : undefined;
 }
 
 export function createAiFeedbackService(db: typeof prisma = prisma, clock = () => new Date()) {

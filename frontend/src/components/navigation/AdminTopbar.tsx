@@ -1,7 +1,7 @@
 import React from 'react';
 import { getAccount } from '../../lib/auth/account';
 import { navigate } from '../../lib/auth/auth';
-import NotificationBadge from '../notifications/NotificationBadge';
+import NotificationMenu from '../notifications/NotificationMenu';
 import AccountDropdown from '../account/AccountDropdown';
 import AvatarContent from '../account/AvatarContent';
 import { styleOf, cssText } from '../../lib/shared/styles';
@@ -239,42 +239,12 @@ class AdminTopbar extends React.Component<AdminTopbarProps, State> {
             </div>
 
             <div style={styleOf('display: flex; align-items: center; gap: 14px')}>
-              <a
-                href="#Notifications"
-                onClick={(e) => {
-                  e.preventDefault();
-                  const go = () => navigate('Notifications');
-                  if (this.props.onNavigate) {
-                    this.props.onNavigate(go);
-                  } else {
-                    go();
-                  }
-                }}
-                aria-label={v.role === 'Giáo viên' || v.role === 'TEACHER' ? 'Thông báo' : 'Thông báo hệ thống'}
-                style={styleOf(
-                  'position: relative; width: 42px; height: 42px; box-sizing: border-box; border-radius: 50%; border: 1.5px solid #D6D4D0; display: flex; align-items: center; justify-content: center; color: #352637; text-decoration: none; background: #FFFFFF'
-                )}
-              >
-                <svg
-                  width={'19'}
-                  height={'19'}
-                  viewBox={'0 0 24 24'}
-                  fill={'none'}
-                  stroke={'currentColor'}
-                  strokeWidth={'1.8'}
-                  strokeLinecap={'round'}
-                  strokeLinejoin={'round'}
-                  aria-hidden={'true'}
-                >
-                  <path d={'M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9'}></path>
-                  <path d={'M10.3 21a1.94 1.94 0 0 0 3.4 0'}></path>
-                </svg>
-                <NotificationBadge
-                  style={styleOf(
-                    'position: absolute; top: -4px; right: -4px; min-width: 20px; height: 20px; padding: 0 5px; box-sizing: border-box; border-radius: 10px; background: #E5604A; color: #FFFFFF; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; border: 2px solid #FFFFFF'
-                  )}
-                />
-              </a>
+              <NotificationMenu
+                role={v.role === 'Giáo viên' || v.role === 'TEACHER' ? 'teacher' : 'admin'}
+                label={v.role === 'Giáo viên' || v.role === 'TEACHER' ? 'Thông báo' : 'Thông báo hệ thống'}
+                buttonStyle="position: relative; width: 42px; height: 42px; box-sizing: border-box; border-radius: 50%; border: 1.5px solid #D6D4D0; display: flex; align-items: center; justify-content: center; color: #352637; background: #FFFFFF; cursor: pointer; padding: 0"
+                badgeStyle="position: absolute; top: -4px; right: -4px; min-width: 20px; height: 20px; padding: 0 5px; box-sizing: border-box; border-radius: 10px; background: #E5604A; color: #FFFFFF; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; border: 2px solid #FFFFFF"
+              />
               <div style={styleOf('position: relative')}>
                 <a
                   href={'#'}

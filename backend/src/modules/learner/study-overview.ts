@@ -144,6 +144,24 @@ const publishedBandAt = Prisma.sql`(SELECT max(rv.published_at)
   WHERE gr.skill_attempt_id=sa.id AND gr.status='COMPLETED' AND rv.status='PUBLISHED'
     AND rv.published_at <= statement_timestamp())`;
 
+// Band AI của bài W/S (chỉ có khi chấm cả kỹ năng và đã hoàn tất). Job hết hạn bị xóa kết quả nhưng giữ band tổng
+// (band được giữ ở cột retained_band, migration 38). Giáo viên công bố thì điểm Giáo viên thay hẳn điểm AI.
+const aiBandLateral = Prisma.sql`LEFT JOIN LATERAL (
+  SELECT COALESCE((j.retained_band->>'at')::timestamptz, j.updated_at) AS at,
+    COALESCE(j.details->'result'->>'overallBand', j.retained_band->>'overallBand')::float8 AS band
+  FROM public.ai_feedback_jobs j WHERE j.skill_attempt_id=sa.id AND j.exam_skill_id=sa.exam_skill_id AND j.status IN ('COMPLETED','EXPIRED')
+    AND j.mode IN ('WRITING_TEXT','SPEAKING_TRANSCRIPT','SPEAKING_AUDIO')
+    AND jsonb_typeof(COALESCE(j.details->'result'->'overallBand', j.retained_band->'overallBand'))='number'
+  ORDER BY (j.status='COMPLETED') DESC, j.updated_at DESC LIMIT 1
+) ai ON sk.skill IN ('WRITING','SPEAKING')`;
+// Một band cho mỗi bài W/S: Giáo viên đã công bố (nếu có band) hoặc AI. L/R dùng band đã lưu.
+const wsBand = Prisma.sql`CASE WHEN sk.skill IN ('LISTENING','READING') OR (pub.at IS NOT NULL AND sa.band_score IS NOT NULL)
+  THEN sa.band_score::float8 ELSE ai.band END`;
+const wsBandAt = Prisma.sql`CASE WHEN sk.skill IN ('LISTENING','READING') THEN sa.completed_at ELSE coalesce(pub.at, ai.at) END`;
+// Band trung bình: L/R chỉ Thi thật như cũ; W/S mọi bài cả kỹ năng (Practice hoặc Thi thật) có band.
+const bandCounts = Prisma.sql`((sk.skill IN ('LISTENING','READING') AND ${fullTestForGoal})
+  OR (sk.skill IN ('WRITING','SPEAKING') AND ${fullSkillScope}))`;
+
 type DashboardRow = {
   practice: number;
   flashcards: number;
@@ -213,30 +231,28 @@ export async function readLearnerDashboard(db: typeof prisma, userId: string, da
       WHERE sa.status='COMPLETED' AND sa.completed_at <= statement_timestamp()
       GROUP BY sk.skill
     ), latest_bands AS (
-      SELECT DISTINCT ON (sk.skill) sk.skill, sa.band_score::float8 AS band,
+      SELECT DISTINCT ON (sk.skill) sk.skill, score.band AS band,
         (score.scored_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date::text AS date
       FROM public.attempts a JOIN public.skill_attempts sa ON sa.attempt_id=a.id
       JOIN public.exam_skills sk ON sk.id=sa.exam_skill_id AND sk.exam_id=a.exam_id
       CROSS JOIN bounds
-      CROSS JOIN LATERAL (
-        SELECT CASE WHEN sk.skill IN ('LISTENING','READING') THEN sa.completed_at
-          ELSE ${publishedBandAt} END AS scored_at
-      ) score
+      CROSS JOIN LATERAL (SELECT CASE WHEN sk.skill IN ('WRITING','SPEAKING') THEN ${publishedBandAt} END AS at) pub
+      ${aiBandLateral}
+      CROSS JOIN LATERAL (SELECT ${wsBandAt} AS scored_at, ${wsBand} AS band) score
       WHERE a.user_id=${userId}::uuid AND a.status='COMPLETED' AND sa.status='COMPLETED'
-        AND sa.completed_at <= measured_at AND ${fullTestForGoal} AND sa.band_score BETWEEN 0 AND 9
+        AND sa.completed_at <= measured_at AND score.band BETWEEN 0 AND 9 AND ${bandCounts}
         AND score.scored_at BETWEEN (first_day::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh') AND measured_at
       ORDER BY sk.skill,score.scored_at DESC,sa.completed_at DESC,sa.id DESC
     ), band_history AS (
-      SELECT sk.skill, jsonb_agg(sa.band_score::float8 ORDER BY score.scored_at DESC,sa.completed_at DESC,sa.id DESC) AS bands
+      SELECT sk.skill, jsonb_agg(score.band ORDER BY score.scored_at DESC,sa.completed_at DESC,sa.id DESC) AS bands
       FROM public.attempts a JOIN public.skill_attempts sa ON sa.attempt_id=a.id
       JOIN public.exam_skills sk ON sk.id=sa.exam_skill_id AND sk.exam_id=a.exam_id
       CROSS JOIN bounds
-      CROSS JOIN LATERAL (
-        SELECT CASE WHEN sk.skill IN ('LISTENING','READING') THEN sa.completed_at
-          ELSE ${publishedBandAt} END AS scored_at
-      ) score
+      CROSS JOIN LATERAL (SELECT CASE WHEN sk.skill IN ('WRITING','SPEAKING') THEN ${publishedBandAt} END AS at) pub
+      ${aiBandLateral}
+      CROSS JOIN LATERAL (SELECT ${wsBandAt} AS scored_at, ${wsBand} AS band) score
       WHERE a.user_id=${userId}::uuid AND a.status='COMPLETED' AND sa.status='COMPLETED'
-        AND sa.completed_at <= measured_at AND ${fullTestForGoal} AND sa.band_score BETWEEN 0 AND 9
+        AND sa.completed_at <= measured_at AND score.band BETWEEN 0 AND 9 AND ${bandCounts}
         AND score.scored_at IS NOT NULL AND score.scored_at <= measured_at
       GROUP BY sk.skill
     ) SELECT (SELECT count(*)::int FROM practice) AS practice,
@@ -255,7 +271,7 @@ export async function readLearnerDashboard(db: typeof prisma, userId: string, da
 type HistoryRow = { id: string; title: string; completedAt: Date; skill: string; form: string | null;
   scope: string; band: number | null; accuracy: number | null; correct: number | null; total: number | null;
   contentStatus?: string | null; contentExpiresAt?: Date | null; gradingStatus?: string | null;
-  gradingId?: string | null; gradingCancelReason?: string | null; gradingDeadlineAt?: Date | null; published?: boolean | null;
+  bandSource?: string | null; gradingId?: string | null; gradingCancelReason?: string | null; gradingDeadlineAt?: Date | null; published?: boolean | null;
   recordingCount?: number | null; attemptMode?: string | null; selectedScope?: unknown };
 
 const contentStatuses = ['AVAILABLE', 'HELD', 'EXPIRED', 'DELETED'];
@@ -263,7 +279,7 @@ const gradingStatuses = ['WAITING_ASSIGNMENT', 'ASSIGNED', 'COMPLETED', 'CANCELL
 
 // Kỹ năng LR giữ nguyên các trường cũ; Writing/Speaking được thêm trường nội dung và trạng thái chấm.
 export function shapeResultItem(row: HistoryRow, now: Date = new Date()) {
-  const { contentStatus, contentExpiresAt, gradingStatus, gradingId, gradingCancelReason, gradingDeadlineAt, published,
+  const { bandSource, contentStatus, contentExpiresAt, gradingStatus, gradingId, gradingCancelReason, gradingDeadlineAt, published,
     recordingCount, attemptMode, selectedScope, ...base } = row;
   if (row.skill !== 'WRITING' && row.skill !== 'SPEAKING') return base;
   const expiresAt = contentExpiresAt ? new Date(contentExpiresAt) : null;
@@ -282,6 +298,7 @@ export function shapeResultItem(row: HistoryRow, now: Date = new Date()) {
       assignmentDeadlineAt: status && gradingDeadlineAt ? new Date(gradingDeadlineAt).toISOString() : null,
     },
     published: published === true,
+    bandSource: base.band === null ? null : bandSource === 'TEACHER' || bandSource === 'AI' ? bandSource : null,
     recordingCount: row.skill === 'SPEAKING' ? Number(recordingCount ?? 0) : 0,
     attemptMode: attemptMode === 'REAL' || attemptMode === 'PRACTICE' ? attemptMode : null,
   };
@@ -294,11 +311,16 @@ export async function readLearnerResults(db: typeof prisma, userId: string, quer
   const scoreFilter = query.kind === 'band' ? Prisma.sql`band IS NOT NULL`
     : query.kind === 'practice' ? Prisma.sql`accuracy IS NOT NULL`
     : query.kind === 'recent' ? Prisma.sql`(band IS NOT NULL OR accuracy IS NOT NULL OR skill = 'SPEAKING')`
-    : query.group ? Prisma.sql`true` : Prisma.sql`(band IS NOT NULL OR accuracy IS NOT NULL)`;
+    // "all" không lọc nhóm (lịch sử ở Hồ sơ): Writing/Speaking hiện cả khi chưa chấm hoặc chưa công bố, như tab WS.
+    : query.group ? Prisma.sql`true` : Prisma.sql`(band IS NOT NULL OR accuracy IS NOT NULL OR skill IN ('WRITING','SPEAKING'))`;
   const rows = await db.$queryRaw<HistoryRow[]>`WITH results AS (
       SELECT sa.id, concat_ws(' · ',es.name,e.title) AS title,sa.completed_at,sk.skill,sk.form,a.attempt_type AS scope,
-        CASE WHEN ${fullSkillScope} AND sa.band_score BETWEEN 0 AND 9 AND (sk.skill IN ('LISTENING','READING') OR ${publishedBandAt} IS NOT NULL)
-          THEN sa.band_score::float8 END AS band,
+        CASE WHEN ${fullSkillScope} THEN CASE WHEN sk.skill IN ('LISTENING','READING') THEN
+            CASE WHEN sa.band_score BETWEEN 0 AND 9 THEN sa.band_score::float8 END
+          WHEN pub.at IS NOT NULL AND sa.band_score BETWEEN 0 AND 9 THEN sa.band_score::float8
+          ELSE ai.band END END AS band,
+        CASE WHEN sk.skill IN ('WRITING','SPEAKING') AND ${fullSkillScope} THEN
+          CASE WHEN pub.at IS NOT NULL AND sa.band_score BETWEEN 0 AND 9 THEN 'TEACHER' WHEN ai.band IS NOT NULL THEN 'AI' END END AS "bandSource",
         CASE WHEN a.attempt_type IN ('SECTION','QUESTION_GROUP') AND sk.skill IN ('LISTENING','READING')
           AND sa.accuracy BETWEEN 0 AND 100 THEN sa.accuracy::float8 END AS accuracy,
         CASE WHEN sk.skill IN ('LISTENING','READING') THEN sa.correct_count END AS correct,
@@ -315,13 +337,15 @@ export async function readLearnerResults(db: typeof prisma, userId: string, quer
       FROM public.attempts a JOIN public.skill_attempts sa ON sa.attempt_id=a.id
       JOIN public.exam_skills sk ON sk.id=sa.exam_skill_id AND sk.exam_id=a.exam_id
       JOIN public.exams e ON e.id=a.exam_id JOIN public.exam_sets es ON es.id=e.exam_set_id
+      CROSS JOIN LATERAL (SELECT CASE WHEN sk.skill IN ('WRITING','SPEAKING') THEN ${publishedBandAt} END AS at) pub
+      ${aiBandLateral}
       LEFT JOIN LATERAL (SELECT g.id,g.status,g.cancel_reason,g.assignment_deadline FROM public.grading_requests g
         WHERE g.skill_attempt_id=sa.id ORDER BY (g.status<>'CANCELLED') DESC,g.requested_at DESC,g.id DESC LIMIT 1) lg ON sk.skill IN ('WRITING','SPEAKING')
       WHERE a.user_id=${userId}::uuid AND a.status='COMPLETED' AND sa.status='COMPLETED'
         AND sa.completed_at <= statement_timestamp()
         ${groupFilter}
         ${query.skill ? Prisma.sql`AND sk.skill=${query.skill}` : Prisma.empty}
-    ) SELECT id,title,completed_at AS "completedAt",skill,form,scope,band,accuracy,correct,total,
+    ) SELECT id,title,completed_at AS "completedAt",skill,form,scope,band,"bandSource",accuracy,correct,total,
         "contentStatus","contentExpiresAt","gradingId","gradingStatus","gradingCancelReason","gradingDeadlineAt",published,
         "recordingCount","attemptMode","selectedScope"
       FROM results r WHERE ${scoreFilter}

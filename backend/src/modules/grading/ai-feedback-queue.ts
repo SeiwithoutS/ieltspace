@@ -8,6 +8,8 @@ import { speakingTranscriptsSchema, type AiFeedbackResponse, type SpeakingTransc
 const maxRuns = 3;
 const executionMs = 120_000;
 const azureExecutionMs = 600_000;
+// Chấm Speaking gộp: phiên âm, chấm bản chép lời và chấm bản ghi âm trong một job.
+const speakingExecutionMs = 360_000;
 const leaseReserveMs = 30_000;
 const maxCleanup = 100;
 const cutoff = (now: Date, ms: number) => new Date(now.getTime() + ms);
@@ -61,7 +63,15 @@ export function createAiFeedbackQueue({ db = prisma, sampleIds, process, clock =
       WHERE j.status<>'EXPIRED' AND (u.status='DELETED' OR s.status='ABANDONED' OR s.content_status IN ('DELETED','EXPIRED')
         OR (s.content_status='AVAILABLE' AND (s.content_expires_at IS NULL OR s.content_expires_at<=${now}::timestamptz)))
       ORDER BY j.id LIMIT ${maxCleanup} FOR UPDATE OF j SKIP LOCKED
-    ) UPDATE public.ai_feedback_jobs j SET status='EXPIRED', details='{}'::jsonb, previous_transcript=NULL, transcript_rows=NULL, updated_at=${now}::timestamptz,
+    ) UPDATE public.ai_feedback_jobs j SET status='EXPIRED',
+      -- Giữ band tổng, band từng phần và điểm từng tiêu chí (không nhận xét, dẫn chứng, nội dung) để band trung bình không mất.
+      retained_band=CASE WHEN j.status='COMPLETED' AND jsonb_typeof(j.details->'result'->'overallBand')='number' THEN jsonb_build_object(
+        'at', j.updated_at, 'overallBand', j.details->'result'->'overallBand',
+        'groups', COALESCE((SELECT jsonb_agg(jsonb_build_object('sectionNumber', g->'sectionNumber', 'band', g->'band',
+          'criteria', COALESCE((SELECT jsonb_agg(jsonb_build_object('code', c->'code', 'score', c->'score'))
+            FROM jsonb_array_elements(g->'criteria') c), '[]'::jsonb))) FROM jsonb_array_elements(j.details->'result'->'groups') g), '[]'::jsonb))
+        ELSE j.retained_band END,
+      details='{}'::jsonb, previous_transcript=NULL, transcript_rows=NULL, updated_at=${now}::timestamptz,
       revision=j.revision+1, lease_until=NULL FROM expired WHERE j.id=expired.id`;
   }
 
@@ -83,6 +93,7 @@ export function createAiFeedbackQueue({ db = prisma, sampleIds, process, clock =
     ) UPDATE public.ai_feedback_jobs j SET status='PROCESSING', details='{}'::jsonb, updated_at=${now}::timestamptz,
       revision=j.revision+1, run_count=j.run_count+1,
       lease_until=CASE WHEN j.mode='SPEAKING_AZURE' THEN ${cutoff(now, azureExecutionMs + leaseReserveMs)}::timestamptz
+        WHEN j.mode='SPEAKING_TRANSCRIPT' THEN ${cutoff(now, speakingExecutionMs + leaseReserveMs)}::timestamptz
         ELSE ${cutoff(now, executionMs + leaseReserveMs)}::timestamptz END
       FROM ready WHERE j.id=ready.id RETURNING j.id, j.skill_attempt_id AS "skillAttemptId", j.exam_skill_id AS "examSkillId",
         j.rubric_rule_id AS "rubricRuleId", j.mode, j.sections, j.revision, j.run_count AS runs, ready.user_id AS "userId",
@@ -124,7 +135,7 @@ export function createAiFeedbackQueue({ db = prisma, sampleIds, process, clock =
       await assertLive();
       const result = await Promise.race([process(job, assertLive, controller.signal, publishTranscripts), new Promise<never>((_, reject) => {
         timer = setTimeout(() => { controller.abort(timedOut); reject(timedOut); },
-          timeoutMs ?? (job.mode === 'SPEAKING_AZURE' ? azureExecutionMs : executionMs));
+          timeoutMs ?? (job.mode === 'SPEAKING_AZURE' ? azureExecutionMs : job.mode === 'SPEAKING_TRANSCRIPT' ? speakingExecutionMs : executionMs));
       })]);
       await assertLive();
       if (!await jobs.transition(job.id, job.revision, result, job.userId)) await expire();

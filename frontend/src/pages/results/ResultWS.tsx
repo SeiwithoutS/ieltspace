@@ -1,224 +1,518 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import AttemptFinalizing from "../../components/attempts/AttemptFinalizing";
 import PageLink from "../../components/navigation/PageLink";
-import LearnerHeader from "../../components/navigation/LearnerHeader";
-import RecordingList from "../../components/attempts/RecordingList";
-import { accentForeground } from "../../components/attempts/appearance";
-import AiFeedbackJob from "../../components/grading/AiFeedbackJob";
-import { Chip, ConfirmDialog, Icon } from "../../components/shared/ui";
-import { getRecordingUrl, requestGrading } from "../../lib/attempts/skill-attempts-api";
-import { navigate } from "../../lib/auth/auth";
-import { downloadRecordingsZip, recordingErrorMessage } from "../../lib/attempts/recording-download";
-import { downloadWritingDocx, writingContentError } from "../../lib/attempts/writing-download";
-import { cancellationText, formatGradingDate, gradingStatusName } from "../../lib/grading/grading";
-import { formatReviewDay, getLearnerReview, hasReviewContent, initials, reviewRecordings, reviewScope,
-  sectionLabel, type ReviewDetails } from "../../lib/grading/review";
+import AiFeedbackBody, {
+	savedTranscripts,
+} from "../../components/grading/AiFeedbackJob";
+import BandAchievement from "../../components/results/BandAchievement";
+import ResultHeader from "../../components/results/ResultHeader";
+import ResultPage from "../../components/results/ResultPage";
+import ResultPane from "../../components/results/ResultPane";
+import ResultStats from "../../components/results/ResultStats";
+import SubmissionPanel from "../../components/results/SubmissionPanel";
+import {
+	resultButton,
+	resultCard,
+	resultDark,
+	resultMuted,
+	resultOutline,
+	resultRowLine,
+} from "../../components/results/result-ui";
+import { ConfirmDialog, Icon } from "../../components/shared/ui";
+import {
+	errorStatus,
+	getRecordingUrl,
+	requestGrading,
+} from "../../lib/attempts/skill-attempts-api";
+import { recordingErrorMessage } from "../../lib/attempts/recording-download";
+import {
+	aiBandView,
+	partialBandLabel,
+	pickBandView,
+	teacherBandView,
+} from "../../lib/grading/band-summary";
+import {
+	cancellationText,
+	formatGradingDate,
+	gradingSkillName,
+	gradingStatusName,
+} from "../../lib/grading/grading";
+import { expiredNotices } from "../../lib/attempts/use-attempt-finalizer";
+import {
+	getLearnerReview,
+	hasReviewContent,
+	initials,
+	reviewRecordings,
+	sectionLabel,
+	type ReviewDetails,
+} from "../../lib/grading/review";
+import { useAiFeedback } from "../../lib/grading/use-ai-feedback";
+import { wsSectionsLabel } from "../../lib/learner/ws-history";
 
-const card = "p-6 [border:1.5px_solid_var(--attempt-line-d6d4d0)] [border-radius:22px] [background:var(--attempt-bg-ffffff)] [box-shadow:0_1px_2px_rgba(53,_38,_55,_0.04),_0_6px_16px_rgba(53,_38,_55,_0.07)]";
-const hint = "[font-size:13px] [color:var(--attempt-text-706473)]";
-const heading = "[font-size:18px] font-semibold";
+const forms = { ACADEMIC: "Academic", GENERAL: "General Training" } as const;
+const dateTime = (value: string | null) =>
+	value
+		? new Date(value).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })
+		: "—";
 
-export default function ResultWS({ accent = "#2963CC", attemptId }: { accent?: string; attemptId?: string }) {
-  const [data, setData] = useState<ReviewDetails>();
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [confirmTeacher, setConfirmTeacher] = useState(false);
-  const [sendingTeacher, setSendingTeacher] = useState(false);
-  const [teacherError, setTeacherError] = useState("");
-  const teacherRequest = useRef(false);
-  useEffect(() => {
-    if (!attemptId) return;
-    let active = true;
-    getLearnerReview(attemptId).then(detail => { if (active) setData(detail); })
-      .catch((failure: Error) => { if (active) setError(failure.message); });
-    return () => { active = false; };
-  }, [attemptId]);
+/** Kết quả Writing/Speaking của một lượt: điểm (Giáo viên hoặc AI), nhận xét và bài đã làm. */
+export default function ResultWS({
+	attemptId: routeAttempt,
+}: {
+	attemptId?: string;
+}) {
+	// Chốt xong, mã lượt được ghi vào URL bằng replaceState (App chưa thấy), nên đọc lại URL khi trang được gắn lại.
+	const [saved, setSaved] = useState<string | undefined>(
+		() =>
+			new URLSearchParams(location.hash.split("?")[1]).get("attempt") ??
+			undefined,
+	);
+	const attemptId = routeAttempt ?? saved;
+	const [data, setData] = useState<ReviewDetails>();
+	const [error, setError] = useState("");
+	const [retry, setRetry] = useState(0);
+	// Câu/Task không lưu được vì quá giờ (URL ghi lại khi chốt bài).
+	const expiredIds = useMemo(
+		() =>
+			(new URLSearchParams(location.hash.split("?")[1]).get("expired") ?? "")
+				.split(",")
+				.filter(Boolean),
+		[attemptId],
+	);
+	useEffect(() => {
+		if (!attemptId) return;
+		let active = true;
+		setError("");
+		getLearnerReview(attemptId)
+			.then((detail) => {
+				if (active) setData(detail);
+			})
+			.catch((failure: Error) => {
+				if (active) setError(failure.message || "Chưa tải được kết quả.");
+			});
+		return () => {
+			active = false;
+		};
+	}, [attemptId, retry]);
 
-  const writing = data?.skill === "WRITING";
-  const scope = data && reviewScope(data);
-  const available = !!data && hasReviewContent(data.contentStatus);
-  const downloadable = available && (writing ? !!data.texts.length : !!data.recordings.length);
-  const aiAvailable = data?.attemptId === attemptId && data?.mode === 'PRACTICE';
-  const review = data?.review;
-  const publication = review?.publishedAt;
-  const minWords = data?.sections.length === 1 ? data.sections[0].minWords : null;
-  const contentLabel = data?.contentStatus === "HELD" ? "Đang tạm giữ" : !available ? "Hết hạn lưu"
-    : data?.expiresAt ? `đến ${formatReviewDay(data.expiresAt)}` : "Còn lưu";
-  const usedCredit = data?.creditType === "FREE_WEEKLY" ? "lượt miễn phí" : data?.creditType === "BONUS" ? "lượt bonus" : null;
-  const canSendTeacher = !!data && !writing && downloadable && (data.status === null || data.status === "CANCELLED");
+	// Vừa nộp bài mà chưa chốt trên máy chủ (hoặc bài làm thử): hiện trạng thái lưu bài, chốt xong chuyển sang kết quả.
+	if (!attemptId) {
+		const query = new URLSearchParams(location.hash.split("?")[1]);
+		if (query.get("examId") || query.get("sample") === "1")
+			return <AttemptFinalizing onSaved={setSaved} />;
+	}
+	if (!data || data.attemptId !== attemptId) {
+		return (
+			<ResultPage maxWidth={1200}>
+				<div
+					role={error ? "alert" : "status"}
+					className="flex flex-col items-start gap-3"
+				>
+					{error ||
+						(attemptId
+							? "Đang tải kết quả…"
+							: "Chọn một bài trong lịch sử luyện tập.")}
+					{error && attemptId && (
+						<button
+							type="button"
+							className={resultButton + resultOutline}
+							onClick={() => setRetry((value) => value + 1)}
+						>
+							Thử lại
+						</button>
+					)}
+					<PageLink
+						page="PracticeHistory"
+						query="tab=ws"
+						className={resultButton + resultOutline}
+					>
+						Quay lại lịch sử
+					</PageLink>
+				</div>
+			</ResultPage>
+		);
+	}
+	return (
+		<ResultWSBody
+			key={data.attemptId}
+			data={data}
+			expiredIds={expiredIds}
+			reload={() =>
+				void getLearnerReview(data.attemptId)
+					.then(setData)
+					.catch(() => undefined)
+			}
+		/>
+	);
+}
 
-  function openTeacherGrading() {
-    setTeacherError("");
-    setConfirmTeacher(true);
-  }
+function ResultWSBody({
+	data,
+	reload,
+	expiredIds,
+}: {
+	data: ReviewDetails;
+	reload: () => void;
+	expiredIds: string[];
+}) {
+	const [confirmTeacher, setConfirmTeacher] = useState(false);
+	const [sendingTeacher, setSendingTeacher] = useState(false);
+	const [teacherError, setTeacherError] = useState("");
+	const [notice, setNotice] = useState("");
+	const teacherRequest = useRef(false);
 
-  async function sendTeacherGrading() {
-    if (!data || !canSendTeacher || teacherRequest.current) return;
-    teacherRequest.current = true;
-    setSendingTeacher(true);
-    setTeacherError("");
-    try {
-      await requestGrading(data.attemptId, data.status === "CANCELLED" ? data.requestId ?? undefined : undefined);
-      navigate("MyWS");
-    } catch (failure) {
-      setTeacherError(failure instanceof Error ? failure.message : "Chưa gửi được yêu cầu chấm.");
-    } finally {
-      teacherRequest.current = false;
-      setSendingTeacher(false);
-    }
-  }
+	const writing = data.skill === "WRITING";
+	const skill = gradingSkillName[data.skill];
+	const available = hasReviewContent(data.contentStatus);
+	const hasContent =
+		available && (writing ? data.texts.length > 0 : data.recordings.length > 0);
+	const aiAvailable = data.mode === "PRACTICE";
+	const feedback = useAiFeedback(
+		data.attemptId,
+		writing,
+		hasContent,
+		aiAvailable,
+	);
+	const { main, balance } = feedback;
+	const review = data.review;
+	const sectionNumbers = data.sections.map((section) => section.number);
+	const scope = wsSectionsLabel(skill, sectionNumbers) ?? "—";
+	const canSendTeacher =
+		hasContent && (data.status === null || data.status === "CANCELLED");
 
-  async function download() {
-    if (!data || busy) return;
-    setBusy(true);
-    setError("");
-    try {
-      if (writing) await downloadWritingDocx(data.attemptId, data.title);
-      else await downloadRecordingsZip(data.attemptId, data.title);
-    } catch (failure) {
-      setError(writing ? writingContentError(failure) : recordingErrorMessage(failure));
-      void getLearnerReview(data.attemptId).then(setData).catch(() => {});
-    } finally {
-      setBusy(false);
-    }
-  }
+	const result = main.job && "result" in main.job ? main.job.result : null;
+	const bandView = useMemo(
+		() =>
+			pickBandView(
+				review
+					? teacherBandView(
+							review,
+							data.rubric?.criteria ?? [],
+							data.rubric?.scope === "SECTION"
+								? partialBandLabel(writing, sectionNumbers)
+								: undefined,
+						)
+					: null,
+				result ? aiBandView(result, writing) : null,
+			),
+		[review, data.rubric, result, writing, sectionNumbers.join()],
+	);
+	const transcripts = savedTranscripts(feedback);
+	const usedCredit =
+		data.creditType === "FREE_WEEKLY"
+			? "lượt miễn phí"
+			: data.creditType === "BONUS"
+				? "lượt bonus"
+				: null;
 
-  return (
-    <div className="attempt-sans [color:var(--attempt-text-352637)] [background:var(--attempt-bg-fcfbf7)] [font-size:15px] [line-height:1.6] [min-height:1180px]">
-      <LearnerHeader onAccent={accentForeground(accent)} accent={accent} />
-      <div className="[background:var(--attempt-bg-fcfbf7)] [min-height:1111px]">
-        <main className="[max-width:1200px] [margin:0_auto] [padding:36px_24px_56px] flex flex-col gap-6">
-          <div className={hint}>
-            <PageLink page="MyWS" className="[color:var(--attempt-text-706473)] no-underline">Bài Writing và Speaking của tôi</PageLink>
-            {data && ` / ${data.title} / ${scope}`}
-          </div>
-          {error && <div role="alert" className={hint}>{error}</div>}
-          {!data && !error && <div role="status">{attemptId ? "Đang tải kết quả…" : "Chọn một bài trong lịch sử luyện tập."}</div>}
-          {data && <>
-            <div className="flex flex-wrap items-end justify-between gap-4">
-              <div className="min-w-0 break-words">
-                <h1 className="m-0 [font-size:28px] [line-height:1.25] [letter-spacing:-0.02em] attempt-sans [letter-spacing:-0.015em]">
-                  {review ? `Kết quả ${scope}` : scope}
-                </h1>
-                <div className="[font-size:15px] [color:var(--attempt-text-706473)] mt-1">{data.title}</div>
-              </div>
-              <div className="flex flex-wrap items-center [gap:10px]">
-                <span className="inline-flex items-center [gap:6px] [height:26px] [padding:0_10px] rounded-full [border:1.5px_solid_var(--attempt-line-d6d4d0)] [background:var(--attempt-bg-dcede2)] [color:var(--attempt-text-2e6a48)] [font-size:13px] font-semibold whitespace-nowrap">
-                  {review && <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" /></svg>}
-                  {data.status ? gradingStatusName[data.status] : "Đã lưu"}
-                </span>
-                {downloadable && <button type="button" onClick={() => void download()} disabled={busy}
-                  className="inline-flex items-center justify-center gap-2 [height:42px] [padding:0_20px] rounded-full [border:1.5px_solid_var(--attempt-line-d6d4d0)] box-border [background:var(--attempt-bg-ffffff)] [color:var(--attempt-text-352637)] font-semibold [font-size:14px] no-underline whitespace-nowrap">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 4v12M7 11l5 5 5-5M4 20h16" /></svg>
-                  {busy ? "Đang tải…" : writing ? "Tải .docx" : "Tải ghi âm"}
-                </button>}
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-px overflow-hidden rounded-[22px] border-[1.5px] border-solid border-[var(--attempt-line-d6d4d0)] bg-[var(--attempt-line-d6d4d0)] shadow-[var(--ui-shadow-card)] lg:grid-cols-4">
-              {[
-                { title: data.rubric?.scope === "FULL_SKILL" ? "Band giáo viên" : "Điểm giáo viên", value: review?.overall?.toFixed(1) ?? "—",
-                  detail: data.rubric?.scope === "SECTION" ? `đánh giá cho ${scope}` : null },
-                { title: writing ? "Số từ" : "Bản ghi", value: available ? writing ? data.texts.reduce((sum, text) => sum + text.wordCount, 0) : data.recordings.length : "—",
-                  detail: minWords ? `yêu cầu từ ${minWords}` : null },
-                { title: "Công bố", value: publication ? formatReviewDay(publication) : "—",
-                  detail: usedCredit && `yêu cầu đã dùng ${usedCredit}` },
-                { title: "Nội dung bài", value: contentLabel, detail: review ? "Điểm và nhận xét vẫn xem được sau hạn lưu" : null },
-              ].map(item => <div key={item.title} className="min-w-0 break-words bg-[var(--attempt-bg-ffffff)] px-3 py-4 sm:px-5">
-                <div className={hint}>{item.title}</div>
-                <div className="[font-size:28px] font-bold [letter-spacing:-0.02em] [line-height:1.25] font-sans tabular-nums [letter-spacing:-0.015em]">{item.value}</div>
-                {item.detail && <div className={hint}>{item.detail}</div>}
-              </div>)}
-            </div>
-            {aiAvailable && <section className={`${card} grid min-w-0 gap-4`} aria-labelledby="ai-feedback-heading">
-              <div className="flex min-w-0 items-start gap-3">
-                <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--ui-accent-soft)] text-[var(--ui-accent)]">
-                  <Icon name="sparkles" size={20} />
-                </span>
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h2 id="ai-feedback-heading" className={`${heading} m-0`}>Chấm bằng AI</h2>
-                    <Chip size="sm">Điểm tham khảo</Chip>
-                  </div>
-                </div>
-              </div>
-              <AiFeedbackJob key={data.attemptId} attempt={data.attemptId} writing={writing} hasContent={downloadable}
-                onTeacherGrading={canSendTeacher ? openTeacherGrading : undefined} />
-            </section>}
-            <ConfirmDialog open={confirmTeacher} onClose={() => { if (!teacherRequest.current) setConfirmTeacher(false); }}
-              label="Chuyển sang chấm giáo viên" title="Chuyển sang chấm giáo viên" icon={<Icon name="send" size={20} />}
-              confirmLabel={sendingTeacher ? "Đang gửi…" : "Gửi giáo viên chấm"} confirmDisabled={sendingTeacher}
-              onConfirm={() => void sendTeacherGrading()}>
-              Giáo viên sẽ nghe bản ghi âm của bài “{data.title}” và chấm trực tiếp theo tiêu chí IELTS. Gửi yêu cầu dùng 1 lượt chấm.
-              {teacherError && <p role="alert" className="mt-2 text-[var(--ui-danger)]">{teacherError}</p>}
-            </ConfirmDialog>
-            <div className="flex flex-wrap gap-6 items-start">
-              <div className="[flex:1.5_1_420px] min-w-0 flex flex-col gap-6">
-                <div className={card}>
-                  <div className="flex flex-col [gap:14px]">
-                    <div className={heading}>Bài làm kèm nhận xét</div>
-                    <div className="[font-size:15px] [line-height:1.85] [color:var(--attempt-text-352637)] whitespace-pre-wrap break-words">
-                      {!available ? "Nội dung gốc đã hết hạn lưu." : writing
-                        ? data.texts.map(item => <div key={item.sectionId}>{data.texts.length > 1 && <strong>{sectionLabel(data.skill, item.number)}<br /></strong>}{item.text}</div>)
-                        : <RecordingList items={reviewRecordings(data.recordings)} loadAudio={async id => {
-                            try { return (await getRecordingUrl(data.attemptId, id)).url; }
-                            catch (failure) { throw new Error(recordingErrorMessage(failure)); }
-                          }} />}
-                    </div>
-                  </div>
-                </div>
-              </div>
-              <div className="[flex:1_1_320px] min-w-0 flex flex-col gap-6">
-                {review && <>
-                  <div className={card}>
-                    <div className={`${heading} [margin-bottom:6px]`}>Điểm theo tiêu chí</div>
-                    {review.scores.map(score => {
-                      const criterion = data.rubric?.criteria.find(item => item.id === score.criterionId);
-                      const section = data.sections.find(item => item.id === score.sectionId);
-                      return <div key={`${score.sectionId}:${score.criterionId}`} className="flex items-center justify-between [gap:10px] [padding:10px_0] [border-top:1px_solid_var(--attempt-line-e6e4e0)]">
-                        <span>
-                          {section && data.sections.length > 1 && <span className={hint}>{sectionLabel(data.skill, section.number)}{" · "}</span>}
-                          {criterion?.name ?? "Tiêu chí"}
-                          {score.comment && <div className={hint}>{score.comment}</div>}
-                        </span>
-                        <span className="font-bold [color:var(--attempt-text-7a5a0e)]">{score.score.toFixed(1)}</span>
-                      </div>;
-                    })}
-                  </div>
-                  <div className={card}>
-                    <div className="flex flex-col gap-3">
-                      <div className={heading}>Nhận xét của giáo viên</div>
-                      <div className="flex [gap:10px] items-center">
-                        <span className="w-9 h-9 [border-radius:50%] [border:1.5px_solid_var(--attempt-line-d6d4d0)] [background:var(--attempt-bg-c5cef5)] inline-flex items-center justify-center font-bold [font-size:14px] [color:var(--attempt-text-352637)]">
-                          {data.teacher ? initials(data.teacher) : "GV"}
-                        </span>
-                        <div>
-                          <div className="font-semibold">{data.teacher ?? "Giáo viên"}</div>
-                          {publication && <div className={hint}>Công bố {formatGradingDate(publication)}</div>}
-                        </div>
-                      </div>
-                      <div className="[font-size:14px] [color:var(--attempt-text-4b3d4d)] whitespace-pre-wrap break-words">{review.generalComment || "—"}</div>
-                    </div>
-                  </div>
-                </>}
-                <div className={card}>
-                  <div className="flex flex-col [gap:10px]">
-                    <div className={heading}>Các mốc của yêu cầu</div>
-                    {[
-                      { label: "Hoàn thành và lưu bài", at: data.completedAt },
-                      { label: "Gửi yêu cầu chấm", at: data.requestedAt, note: usedCredit && `dùng ${usedCredit}` },
-                      { label: "Hệ thống phân công", at: data.assignedAt, note: data.teacher },
-                      { label: "Công bố kết quả", at: publication },
-                      { label: "Hủy yêu cầu chấm", at: data.cancelledAt, note: cancellationText(data.cancelReason) },
-                    ].map(item => item.at && <div key={item.label} className="flex [gap:10px] items-start [font-size:14px]">
-                      <span className={`[width:10px] [height:10px] [margin-top:6px] [border-radius:50%] [flex:0_0_10px] ${item.at === publication ? "[background:var(--attempt-bg-2e6a48)]" : "[background:var(--attempt-bg-b3a9b5)]"}`} />
-                      <div><b>{item.label}</b><div className={hint}>{formatGradingDate(item.at)}{item.note && ` · ${item.note}`}</div></div>
-                    </div>)}
-                  </div>
-                </div>
-              </div>
-            </div>
-          </>}
-        </main>
-      </div>
-    </div>
-  );
+	const jobStatus = main.job?.status;
+	const aiRunning =
+		main.sending ||
+		jobStatus === "QUEUED" ||
+		jobStatus === "PROCESSING" ||
+		jobStatus === "RETRY_SCHEDULED";
+	const aiFinished =
+		jobStatus === "COMPLETED" ||
+		jobStatus === "INSUFFICIENT_EVIDENCE" ||
+		jobStatus === "EXPIRED";
+	const showAi =
+		aiAvailable &&
+		hasContent &&
+		!aiFinished &&
+		!(jobStatus === "FAILED" && !main.retryFailedAt);
+	const aiReady =
+		!main.reading && !main.readError && (main.canSend || !!main.retryFailedAt);
+
+	function openTeacherGrading() {
+		setTeacherError("");
+		setConfirmTeacher(true);
+	}
+
+	async function sendTeacherGrading() {
+		if (!canSendTeacher || teacherRequest.current) return;
+		teacherRequest.current = true;
+		setSendingTeacher(true);
+		setTeacherError("");
+		try {
+			const sent = await requestGrading(
+				data.attemptId,
+				data.status === "CANCELLED" ? (data.requestId ?? undefined) : undefined,
+			);
+			setConfirmTeacher(false);
+			setNotice(
+				`Đã gửi yêu cầu chấm cho Giáo viên · ${gradingStatusName[sent.status]}.`,
+			);
+			balance.reload();
+			reload();
+		} catch (failure) {
+			setTeacherError(
+				errorStatus(failure) === 410
+					? "Nội dung bài đã hết hạn lưu."
+					: failure instanceof Error && failure.message
+						? failure.message
+						: "Chưa gửi được yêu cầu chấm.",
+			);
+		} finally {
+			teacherRequest.current = false;
+			setSendingTeacher(false);
+		}
+	}
+
+	const credits = balance.credits;
+	const statusLine = review
+		? `Giáo viên${data.teacher ? ` ${data.teacher}` : ""} công bố ${formatGradingDate(review.publishedAt ?? review.updatedAt)}`
+		: data.status
+			? `Yêu cầu chấm Giáo viên: ${gradingStatusName[data.status]}`
+			: null;
+
+	return (
+		<ResultPage maxWidth={1200}>
+			<ResultHeader
+				breadcrumb={
+					<>
+						<PageLink
+							page="PracticeHistory"
+							query="tab=ws"
+							className={"no-underline " + resultMuted}
+						>
+							Lịch sử luyện tập
+						</PageLink>
+						{` / Writing và Speaking / ${data.title}`}
+					</>
+				}
+				title={`Kết quả ${skill} · ${scope}`}
+				subtitle={data.title}
+				actions={
+					<>
+						{showAi && (
+							<button
+								type="button"
+								disabled={!aiReady || aiRunning}
+								onClick={() => void main.submit()}
+								className={
+									resultButton +
+									resultDark +
+									" cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
+								}
+							>
+								<Icon name="sparkles" size={16} />
+								{aiRunning
+									? "AI đang chấm…"
+									: main.retryFailedAt
+										? "Chấm lại bằng AI"
+										: "Chấm bằng AI"}
+							</button>
+						)}
+						{canSendTeacher && (
+							<button
+								type="button"
+								onClick={openTeacherGrading}
+								disabled={sendingTeacher}
+								className={
+									resultButton +
+									resultOutline +
+									" cursor-pointer disabled:opacity-60"
+								}
+							>
+								<Icon name="send" size={16} />
+								Gửi Giáo viên chấm
+							</button>
+						)}
+						<PageLink
+							page="PracticeHistory"
+							query="tab=ws"
+							className={resultButton + resultOutline}
+						>
+							Quay lại lịch sử
+						</PageLink>
+					</>
+				}
+			/>
+			{(showAi || canSendTeacher) && credits && (
+				<p className={"m-0 [font-size:13px] " + resultMuted}>
+					Còn {credits.free.count} lượt tuần và {credits.bonus.count} lượt
+					bonus, dùng chung cho chấm AI và Giáo viên.
+					{main.exhausted && " Bạn đã hết lượt chấm."}
+				</p>
+			)}
+			{notice && (
+				<p role="status" className="m-0 [font-size:14px]">
+					{notice}
+				</p>
+			)}
+			{expiredNotices(expiredIds, writing).map((text) => (
+				<p key={text} role="status" className="m-0 [font-size:14px]">
+					{text}
+				</p>
+			))}
+
+			<div className={resultCard + " overflow-hidden"}>
+				<ResultStats
+					stats={[
+						{ label: "Bộ đề", value: data.title, tone: "sky" },
+						{
+							label: "Kỹ năng",
+							value: data.form ? `${skill} · ${forms[data.form]}` : skill,
+							tone: "lavender",
+						},
+						{ label: "Phạm vi", value: scope, tone: "mint" },
+						{
+							label: "Hoàn thành",
+							value: dateTime(data.completedAt),
+							tone: "butter",
+						},
+						{
+							label: "Chế độ",
+							value: data.mode === "REAL" ? "Thi thật" : "Practice",
+							sub:
+								data.mode === "REAL"
+									? "Không có chấm AI"
+									: "Có chấm AI tham khảo",
+							tone: "sky",
+						},
+					]}
+				/>
+			</div>
+
+			<BandAchievement
+				view={bandView}
+				caption={`${skill} · ${scope}`}
+				footer={statusLine}
+				empty={
+					aiAvailable && hasContent
+						? "Chưa có điểm. Bấm “Chấm bằng AI” để nhận band tham khảo, hoặc gửi Giáo viên chấm."
+						: "Chưa có điểm cho bài này."
+				}
+			/>
+
+			{review && (
+				<ResultPane title="Nhận xét của Giáo viên">
+					<div className="flex flex-col gap-3 [padding:0_24px_22px]">
+						<div className="flex items-center [gap:10px]">
+							<span className="inline-flex h-9 w-9 items-center justify-center [border-radius:50%] [border:1.5px_solid_var(--attempt-line-d6d4d0)] [background:var(--attempt-bg-c5cef5)] font-bold [font-size:14px]">
+								{data.teacher ? initials(data.teacher) : "GV"}
+							</span>
+							<div>
+								<div className="font-semibold">
+									{data.teacher ?? "Giáo viên"}
+								</div>
+								{review.publishedAt && (
+									<div className={"[font-size:13px] " + resultMuted}>
+										Công bố {formatGradingDate(review.publishedAt)}
+									</div>
+								)}
+							</div>
+						</div>
+						<div className="[font-size:14px] [color:var(--attempt-text-4b3d4d)] whitespace-pre-wrap break-words">
+							{review.generalComment || "—"}
+						</div>
+						{review.scores.some((score) => score.comment) && (
+							<div>
+								{review.scores
+									.filter((score) => score.comment)
+									.map((score) => {
+										const criterion = data.rubric?.criteria.find(
+											(item) => item.id === score.criterionId,
+										);
+										const section = data.sections.find(
+											(item) => item.id === score.sectionId,
+										);
+										return (
+											<div
+												key={`${score.sectionId}:${score.criterionId}`}
+												className={resultRowLine + " [padding:10px_0]"}
+											>
+												<div className="flex justify-between gap-3 font-semibold">
+													<span>
+														{section && data.sections.length > 1
+															? `${sectionLabel(data.skill, section.number)} · `
+															: ""}
+														{criterion?.name ?? "Tiêu chí"}
+													</span>
+													<span className="tabular-nums">
+														{score.score.toFixed(1)}
+													</span>
+												</div>
+												<div className={"[font-size:13px] " + resultMuted}>
+													{score.comment}
+												</div>
+											</div>
+										);
+									})}
+							</div>
+						)}
+					</div>
+				</ResultPane>
+			)}
+
+			{aiAvailable && hasContent && (
+				<section
+					className="grid min-w-0 gap-3"
+					aria-labelledby="ai-feedback-heading"
+				>
+					<h2
+						id="ai-feedback-heading"
+						className="m-0 [font-size:18px] font-semibold"
+					>
+						Nhận xét chi tiết của AI
+					</h2>
+					<AiFeedbackBody
+						attempt={data.attemptId}
+						feedback={feedback}
+						writing={writing}
+						hasContent={hasContent}
+						showBand={false}
+						onTeacherGrading={canSendTeacher ? openTeacherGrading : undefined}
+					/>
+				</section>
+			)}
+
+			<SubmissionPanel
+				skill={data.skill}
+				available={available}
+				texts={data.texts}
+				recordings={reviewRecordings(data.recordings)}
+				transcripts={transcripts}
+				loadAudio={async (id) => {
+					try {
+						return (await getRecordingUrl(data.attemptId, id)).url;
+					} catch (failure) {
+						throw new Error(recordingErrorMessage(failure));
+					}
+				}}
+			/>
+
+			{(data.requestedAt || data.cancelledAt) && (
+				<p className={"m-0 [font-size:13px] " + resultMuted}>
+					{data.requestedAt &&
+						`Gửi yêu cầu chấm ${formatGradingDate(data.requestedAt)}${usedCredit ? ` (dùng ${usedCredit})` : ""}. `}
+					{data.cancelledAt &&
+						`Yêu cầu bị hủy ${formatGradingDate(data.cancelledAt)}: ${cancellationText(data.cancelReason)}`}
+				</p>
+			)}
+
+			<ConfirmDialog
+				open={confirmTeacher}
+				onClose={() => {
+					if (!teacherRequest.current) setConfirmTeacher(false);
+				}}
+				label="Gửi Giáo viên chấm"
+				title="Gửi Giáo viên chấm"
+				icon={<Icon name="send" size={20} />}
+				confirmLabel={sendingTeacher ? "Đang gửi…" : "Gửi yêu cầu"}
+				confirmDisabled={sendingTeacher}
+				onConfirm={() => void sendTeacherGrading()}
+			>
+				Bài “{data.title}” sẽ được gửi cho Giáo viên chấm và dùng một lượt chấm,
+				theo quy định lượt miễn phí hằng tuần (lượt miễn phí dùng chung Writing
+				và Speaking, không cộng dồn; lượt bonus nếu có). Hệ thống kiểm tra lượt
+				còn lại khi bạn gửi.
+				{teacherError && (
+					<p role="alert" className="mt-2 text-[var(--ui-danger)]">
+						{teacherError}
+					</p>
+				)}
+			</ConfirmDialog>
+		</ResultPage>
+	);
 }

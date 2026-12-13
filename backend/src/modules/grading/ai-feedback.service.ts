@@ -148,6 +148,22 @@ export async function readSpeakingReference(client: Client, attemptId: string, e
   return result || transcripts.length ? { result, transcripts } : undefined;
 }
 
+// Kết quả AI mới nhất của bài, chỉ để Giáo viên tham khảo khi chấm: không kèm dẫn chứng hay đường dẫn âm thanh.
+export async function readAiFeedbackForTeacher(client: Client, attemptId: string, examSkillId: string) {
+  const [row] = await client.$queryRaw<{ mode: Mode; result: unknown; updatedAt: Date }[]>`
+    SELECT mode, details->'result' AS result, updated_at AS "updatedAt" FROM public.ai_feedback_jobs
+    WHERE skill_attempt_id=${attemptId}::uuid AND exam_skill_id=${examSkillId}::uuid
+      AND mode IN ('WRITING_TEXT','SPEAKING_TRANSCRIPT','SPEAKING_AUDIO') AND status IN ('COMPLETED','INSUFFICIENT_EVIDENCE')
+      AND jsonb_typeof(details->'result')='object'
+    ORDER BY (status='COMPLETED') DESC, updated_at DESC LIMIT 1`;
+  const parsed = aiFeedbackResultSchema.safeParse(row?.result);
+  if (!row || !parsed.success) return null;
+  const { overallBand, summary, groups } = parsed.data;
+  return { mode: row.mode, updatedAt: row.updatedAt.toISOString(), overallBand, summary,
+    combined: !!parsed.data.speaking, groups: groups.map(group => ({ sectionNumber: group.sectionNumber, band: group.band,
+      criteria: group.criteria.map(({ code, score, comment }) => ({ code, score, comment })) })) };
+}
+
 export function createAiFeedbackService(db: typeof prisma = prisma, clock = () => new Date()) {
   const owned = (client: Client, userId: string, id: string, lock: 'read' | 'write') =>
     findAttempt(client, Prisma.sql`s.id=${id}::uuid AND a.user_id=${userId}::uuid`, lock);

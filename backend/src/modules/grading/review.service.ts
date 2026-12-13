@@ -5,7 +5,7 @@ import { lockAccountWrites } from '../../shared/account-write-lock.js';
 import { HttpError } from '../../utils/http.js';
 import { CONTENT_RETENTION_DAYS, DOWNLOAD_URL_TTL_SECONDS, effectiveContentStatus, readWsSections } from '../attempts/attempts.schemas.js';
 import { countWords } from '../attempts/attempts.service.js';
-import { readSpeakingReference } from './ai-feedback.service.js';
+import { readAiFeedbackForTeacher, readSpeakingReference } from './ai-feedback.service.js';
 import { revokeIfIdle, type GradingSkill } from './grading.service.js';
 import { aggregationSchema, calculateReview, roundingSchema, type Criterion, type ReviewInput, type Score, type ScoreGroup } from './review-rubric.js';
 
@@ -14,7 +14,7 @@ type Review = { id: string; ruleId: string; status: 'DRAFT' | 'PUBLISHED'; overa
   updatedAt: Date; publishedAt: Date | null; scores: Score[] };
 type Rule = { id: string; scope: 'FULL_SKILL' | 'SECTION'; aggregation: unknown; rounding: unknown };
 type Attempt = {
-  requestId: string | null; attemptId: string; title: string; skill: GradingSkill; mode: string | null;
+  requestId: string | null; attemptId: string; title: string; skill: GradingSkill; form: string | null; mode: string | null;
   selectedScope: unknown; sectionId: string | null; examSkillId: string; versionRuleId: string | null; attemptRuleId: string | null;
   status: 'WAITING_ASSIGNMENT' | 'ASSIGNED' | 'COMPLETED' | 'CANCELLED' | null; contentStatus: string; expiresAt: Date | null;
   learner: string; teacher: string | null; completedAt: Date; requestedAt: Date | null; assignedAt: Date | null;
@@ -25,7 +25,7 @@ type Section = { id: string; number: number; prompt: string | null; instruction:
 type Text = { sectionId: string; number: number; text: string };
 type Audio = { sectionId: string; number: number; id: string; durationMs: number };
 
-const columns = Prisma.sql`g.id AS "requestId",k.id AS "attemptId",concat_ws(' · ',es.name,ex.title) AS title,e.skill,
+const columns = Prisma.sql`g.id AS "requestId",k.id AS "attemptId",concat_ws(' · ',es.name,ex.title) AS title,e.skill,e.form,
   k.mode,a.selected_scope AS "selectedScope",k.section_id AS "sectionId",
   e.id AS "examSkillId",e.grading_rule_id AS "versionRuleId",k.grading_rule_id AS "attemptRuleId",
   g.status,k.content_status AS "contentStatus",k.content_expires_at AS "expiresAt",owner.full_name AS learner,
@@ -157,7 +157,11 @@ export function createReviewService(db: typeof prisma = prisma, storage: Recordi
         const attempt = await teacherAttempt(tx, teacherId, requestId, 'share');
         const editable = attempt.status === 'ASSIGNED' && attempt.canEdit;
         if (!editable && !(attempt.status === 'COMPLETED' && attempt.ratingPublished)) throw missing();
-        const details = await view(tx, attempt, await savedReview(tx, requestId, !editable), editable);
+        const base = await view(tx, attempt, await savedReview(tx, requestId, !editable), editable);
+        // Sau hạn lưu, kết quả AI (nhận xét) không còn hiển thị, giống nội dung bài.
+        const aiFeedback = base.contentStatus === 'AVAILABLE' || base.contentStatus === 'HELD'
+          ? await readAiFeedbackForTeacher(tx, attempt.attemptId, attempt.examSkillId) : null;
+        const details = { ...base, aiFeedback };
         if (attempt.skill !== 'SPEAKING' || !details.recordings.length) return details;
         const speakingReference = await readSpeakingReference(tx, attempt.attemptId, attempt.examSkillId,
           details.sections.map(section => section.number), new Set(details.recordings.map(recording => recording.id)));

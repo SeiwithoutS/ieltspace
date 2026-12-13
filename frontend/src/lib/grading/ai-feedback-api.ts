@@ -1,4 +1,5 @@
 import { ApiError, apiFetch } from '../shared/api';
+import { criterionNames } from './band-summary';
 
 export const modes = {
   WRITING_TEXT: 'Bài viết đã lưu',
@@ -19,15 +20,7 @@ export const statuses = {
   EXPIRED: 'Đã hết hạn',
 } as const;
 
-export const criteria = {
-  TASK_ACHIEVEMENT: 'Mức độ hoàn thành Task 1',
-  TASK_RESPONSE: 'Mức độ đáp ứng Task 2',
-  COHERENCE_COHESION: 'Mạch lạc và liên kết',
-  FLUENCY_COHERENCE: 'Độ trôi chảy và mạch lạc',
-  LEXICAL_RESOURCE: 'Từ vựng',
-  GRAMMATICAL_RANGE_ACCURACY: 'Ngữ pháp',
-  PRONUNCIATION: 'Phát âm',
-} as const;
+export const criteria = criterionNames;
 
 export const evidenceReasons = {
   MISSING_RESPONSE: 'Chưa có đủ câu trả lời.',
@@ -95,13 +88,13 @@ const band = (value: unknown) => value === null || (typeof value === 'number' &&
 const question = (value: unknown) => typeof value === 'string' && /^p[1-3]q\d+$/.test(value);
 const timestamp = (value: unknown) => typeof value === 'string' && Number.isFinite(Date.parse(value));
 
-function validEvidence(value: unknown, sections: number[], mode: Mode) {
+function validEvidence(value: unknown, sections: number[], mode: Mode, combined = false) {
   if (!object(value)) return false;
   if (value.kind === 'WRITING_QUOTE') return mode === 'WRITING_TEXT' && sections.some(section => section === value.sectionNumber)
     && typeof value.quote === 'string';
   if (mode === 'WRITING_TEXT' || !question(value.questionId) || !sections.includes(Number(String(value.questionId)[1]))) return false;
   if (value.kind === 'TRANSCRIPT_QUOTE') return typeof value.quote === 'string';
-  return value.kind === 'AUDIO_RANGE' && mode === 'SPEAKING_AUDIO' && typeof value.startMs === 'number' && typeof value.endMs === 'number'
+  return value.kind === 'AUDIO_RANGE' && (mode === 'SPEAKING_AUDIO' || (combined && mode === 'SPEAKING_TRANSCRIPT')) && typeof value.startMs === 'number' && typeof value.endMs === 'number'
     && (value.revision == null || (typeof value.revision === 'number' && Number.isSafeInteger(value.revision) && value.revision > 0))
     && Number.isSafeInteger(value.startMs) && Number.isSafeInteger(value.endMs) && value.startMs >= 0 && value.endMs > value.startMs;
 }
@@ -116,7 +109,7 @@ function validResult(value: unknown, sections: number[], mode: Mode) {
       azure.clips.every(clip => object(clip) && validEvidence({ ...clip, kind: 'AUDIO_RANGE' }, sections, 'SPEAKING_AUDIO') &&
         score(clip.pronunciation) && score(clip.fluency));
   }
-  if (value.speaking !== undefined && (mode !== 'SPEAKING_AUDIO' || !object(value.speaking) ||
+  if (value.speaking !== undefined && ((mode !== 'SPEAKING_AUDIO' && mode !== 'SPEAKING_TRANSCRIPT') || !object(value.speaking) ||
       typeof value.speaking.transcriptModel !== 'string' || typeof value.speaking.audioModel !== 'string')) return false;
   if (value.versions !== undefined && (!object(value.versions) || typeof value.versions.provider !== 'string' ||
       typeof value.versions.model !== 'string')) return false;
@@ -129,7 +122,7 @@ function validResult(value: unknown, sections: number[], mode: Mode) {
     group.criteria.length === 4 && group.criteria.every(item =>
       object(item) && key(item.code, criteria) && band(item.score) && (item.reason === null || key(item.reason, evidenceReasons)) &&
       typeof item.comment === 'string' && Array.isArray(item.evidence) &&
-      item.evidence.every(entry => validEvidence(entry, expected[index] === null ? sections : [sections[index]], mode))));
+      item.evidence.every(entry => validEvidence(entry, expected[index] === null ? sections : [sections[index]], mode, value.speaking !== undefined))));
 }
 
 function matchesJob(value: unknown, attempt: string): value is Job {
@@ -181,6 +174,9 @@ export async function fetchJob(attempt: string, mode: Mode, submit = false, retr
   if (!matchesJob(value, attempt) || value.mode !== mode) throw new ApiError(502, 'INVALID_FEEDBACK_RESPONSE', 'Phản hồi không khớp với lượt đang mở.');
   return value;
 }
+
+/** Speaking AI là một chức năng: job SPEAKING_TRANSCRIPT chấm cả bản chép lời lẫn bản ghi âm. */
+export const mainMode = (writing: boolean): Mode => (writing ? 'WRITING_TEXT' : 'SPEAKING_TRANSCRIPT');
 
 export function pollDelay(job: Job) {
   if (job.status === 'RETRY_SCHEDULED') return Math.min(60_000, Math.max(2_000, Date.parse(job.retryAt) - Date.now()));

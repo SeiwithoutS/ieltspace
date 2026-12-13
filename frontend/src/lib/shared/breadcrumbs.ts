@@ -17,7 +17,6 @@ export const CRUMB_PAGES: Record<string, string> = {
   'Giáo viên': 'TeacherHome',
   'Hàng chờ chấm': 'TeacherQueue',
   'Lịch sử chấm': 'TeacherHistory',
-  'Thông báo': 'Notifications',
   'Hồ sơ cá nhân': 'StaffProfile',
 };
 

@@ -130,3 +130,5 @@ Ngày 14/11: [06_quy_tac_cham_ws.sql](06_quy_tac_cham_ws.sql) khởi tạo 4 b�
 Ngày 19/11: [10_thang_band_lr.sql](10_thang_band_lr.sql) khởi tạo 3 thang quy đổi band điểm chuẩn Cambridge cho Listening, Reading Academic và Reading General trong bảng `band_scales` (phiên bản 1). Bảng cấu trúc `conversion_rules` dạng JSON lưu các khoảng điểm số câu đúng (0–40) tương ứng với band điểm từ 0.0 đến 9.0.
 
 [Từ điển bảng](CSDL.md).
+
+Chạy [38_ai_feedback_retained_band.sql](38_ai_feedback_retained_band.sql) sau migration 37. Thêm cột `retained_band` để job AI hết hạn vẫn giữ band tổng và điểm tiêu chí; không đổi các ràng buộc hiện có. Đã áp lên database Supabase dùng chung ngày 2026-12-13.

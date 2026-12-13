@@ -92,3 +92,26 @@ test('gộp band Speaking từ hai tiêu chí transcript và hai tiêu chí audi
   example.result.overallBand = null;
   assert.equal(schema.safeParse(example).success, true);
 });
+
+test('Speaking gộp chạy trong job transcript: điểm phát âm và trôi chảy lấy từ bản ghi, band toàn bài là trung bình các Part', () => {
+  const quote = { kind: 'TRANSCRIPT_QUOTE', questionId: 'p1q0', quote: 'I enjoy walking by the river.' };
+  const range = { kind: 'AUDIO_RANGE', questionId: 'p1q0', revision: 1, startMs: 1000, endMs: 2500 };
+  const group = sectionNumber => ({ sectionNumber, band: 6.5, criteria: ['FLUENCY_COHERENCE', 'LEXICAL_RESOURCE', 'GRAMMATICAL_RANGE_ACCURACY', 'PRONUNCIATION']
+    .map((code, index) => ({ code, score: [6, 7, 6, 7][index], reason: null, comment: 'Nhận xét minh họa.',
+      evidence: [{ ...(code === 'FLUENCY_COHERENCE' || code === 'PRONUNCIATION' ? range : quote),
+        questionId: `p${sectionNumber}q0` }] })) });
+  const combined = structuredClone(speaking);
+  combined.scope = { kind: 'FULL_SKILL', sections: [1, 2, 3] };
+  combined.transcripts = [{ questionId: 'p1q0', source: 'GROQ_WHISPER', status: 'FINAL', revision: 1, text: 'I enjoy walking by the river.' }];
+  combined.result = { ...speaking.result, overallBand: 6.5, speaking: { transcriptModel: 'fixture', audioModel: 'fixture' },
+    groups: [1, 2, 3].map(group) };
+  assert.ok(schema.safeParse(combined).success, JSON.stringify(schema.safeParse(combined).error?.issues));
+  const partial = structuredClone(combined);
+  partial.scope = { kind: 'SECTION', sections: [1] };
+  partial.result.groups = [partial.result.groups[0]];
+  partial.result.overallBand = null;
+  assert.ok(schema.safeParse(partial).success);
+  // Không có chỉ báo gộp thì job transcript vẫn không được chứa điểm âm thanh.
+  const { speaking: _meta, ...plain } = partial.result;
+  assert.equal(schema.safeParse({ ...partial, result: plain }).success, false);
+});

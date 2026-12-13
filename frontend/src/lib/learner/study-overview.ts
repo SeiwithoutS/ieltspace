@@ -48,6 +48,8 @@ export type StudyResult = {
   form: 'ACADEMIC' | 'GENERAL' | null;
   scope: 'FULL_EXAM' | 'FULL_SKILL' | 'SECTION' | 'QUESTION_GROUP';
   band: number | null;
+  /** Writing/Speaking: band lấy từ điểm Giáo viên đã công bố hoặc từ chấm AI (chỉ để tham khảo). */
+  bandSource?: 'TEACHER' | 'AI' | null;
   accuracy: number | null;
   correct: number | null;
   total: number | null;

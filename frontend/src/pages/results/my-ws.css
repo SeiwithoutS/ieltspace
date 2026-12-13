@@ -92,3 +92,7 @@
 .ws-notice[data-tone="ok"] { background: var(--attempt-bg-e6f3ec); color: var(--attempt-text-24543d); }
 .ws-notice[data-tone="error"] { background: var(--attempt-bg-fbdcd3); color: var(--attempt-text-9d301e); }
 .ws-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Tên bài mở trang kết quả (ResultWS). */
+.ws-title-link { color: inherit; text-decoration: none; }
+.ws-title-link:hover strong, .ws-title-link:focus-visible strong { text-decoration: underline; }

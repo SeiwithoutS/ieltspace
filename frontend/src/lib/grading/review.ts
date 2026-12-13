@@ -4,6 +4,7 @@ import { wsSectionsLabel } from '../learner/ws-history';
 import type { DoneRecording } from '../../components/attempts/RecordingList';
 import { compareRecordingIds, formatRecordingLength, recordingLabel } from '../attempts/recording-files';
 import type { Result, TranscriptSource } from './ai-feedback-api';
+import type { AiReference } from './ai-reference';
 
 export type GradingScore = { sectionId: string | null; criterionId: string; score: number; comment?: string | null };
 export type GradingReview = {
@@ -13,13 +14,15 @@ export type GradingReview = {
 type GradingSection = { id: string; number: number; prompt: string | null; instruction: string | null; questions: string[]; minWords: number | null };
 type GradingRecording = { id: string; sectionId: string; number: number; durationMs: number | null };
 export type ReviewDetails = {
-  attemptId: string; requestId: string | null; title: string; skill: Skill; status: RequestStatus | null;
+  attemptId: string; requestId: string | null; title: string; skill: Skill; form?: 'ACADEMIC' | 'GENERAL' | null; status: RequestStatus | null;
   mode?: 'PRACTICE' | 'REAL' | null;
   editable: boolean; learner: string; teacher: string | null; contentStatus: string; expiresAt: string | null;
   completedAt: string | null; requestedAt: string | null; assignedAt: string | null; cancelledAt: string | null;
   cancelReason: string | null; creditType: 'FREE_WEEKLY' | 'BONUS' | null; review: GradingReview | null;
   sections: GradingSection[]; texts: { sectionId: string; number: number; text: string; wordCount: number }[];
   recordings: GradingRecording[];
+  /** Kết quả AI mới nhất của bài, chỉ có ở API của Giáo viên (để tham khảo, không thay điểm). */
+  aiFeedback?: AiReference | null;
   speakingReference?: { result: Result | null; transcripts: TranscriptSource[] };
   rubric: {
     scope: 'FULL_SKILL' | 'SECTION';

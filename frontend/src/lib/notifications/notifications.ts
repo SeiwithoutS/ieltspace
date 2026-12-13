@@ -83,3 +83,15 @@ export function useNotificationCount() {
   useEffect(() => { void refreshNotificationCount(); }, [userId]);
   return useSyncExternalStore(subscribe, () => userId && count?.userId === userId ? count.unread : undefined);
 }
+
+// Thời gian hiển thị ngắn gọn cho dòng thông báo (giờ Việt Nam).
+export function formatNotificationTime(iso: string): string {
+  const time = new Date(iso).getTime();
+  if (Number.isNaN(time)) return '';
+  const minutes = Math.floor((Date.now() - time) / 60_000);
+  if (minutes < 1) return 'Vừa xong';
+  if (minutes < 60) return `${minutes} phút trước`;
+  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} giờ trước`;
+  if (minutes < 7 * 24 * 60) return `${Math.floor(minutes / (24 * 60))} ngày trước`;
+  return new Date(time).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
+}

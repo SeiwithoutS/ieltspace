@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import PageLink from "./PageLink";
 import type { PageName } from "../../app/pages";
-import NotificationBadge from "../notifications/NotificationBadge";
+import NotificationMenu from "../notifications/NotificationMenu";
 import { useAccount } from "../../lib/auth/account";
 import AvatarContent from "../account/AvatarContent";
 import { getAuthUser, logout } from "../../lib/auth/auth";
@@ -897,27 +897,7 @@ export default function LearnerHeader({
 						</div>
 					) : (
 						<div className="flex items-center gap-2.5">
-							<PageLink
-								page="Notifications"
-								aria-label="Thông báo"
-								className="relative w-10 h-10 rounded-full border-solid border-[1.5px] border-[var(--attempt-line-d6d4d0,#D6D4D0)] bg-[var(--attempt-bg-ffffff,#FFFFFF)] text-[var(--attempt-text-352637,#352637)] flex items-center justify-center no-underline hover:bg-[var(--attempt-bg-f3f0ea,#F3F0EA)] transition-colors"
-							>
-								<svg
-									width="18"
-									height="18"
-									viewBox="0 0 24 24"
-									fill="none"
-									stroke="currentColor"
-									strokeWidth="1.8"
-									strokeLinecap="round"
-									strokeLinejoin="round"
-									aria-hidden="true"
-								>
-									<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
-									<path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
-								</svg>
-								<NotificationBadge className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#E5604A] text-white text-[11px] font-bold flex items-center justify-center border-solid border-2 border-white" />
-							</PageLink>
+							<NotificationMenu role="learner" iconSize={18} buttonClassName="relative w-10 h-10 rounded-full border-solid border-[1.5px] border-[var(--attempt-line-d6d4d0,#D6D4D0)] bg-[var(--attempt-bg-ffffff,#FFFFFF)] text-[var(--attempt-text-352637,#352637)] flex items-center justify-center hover:bg-[var(--attempt-bg-f3f0ea,#F3F0EA)] transition-colors p-0 cursor-pointer" badgeClassName="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#E5604A] text-white text-[11px] font-bold flex items-center justify-center border-solid border-2 border-white" />
 
 							<PageLink
 								page="AvatarMenu"
@@ -939,27 +919,7 @@ export default function LearnerHeader({
 				<div className="flex md:hidden items-center gap-2">
 					{!isGuest && (
 						<>
-							<PageLink
-								page="Notifications"
-								aria-label="Thông báo"
-								className="relative w-9 h-9 rounded-full border-solid border-[1.5px] border-[var(--attempt-line-d6d4d0,#D6D4D0)] bg-[var(--attempt-bg-ffffff,#FFFFFF)] text-[var(--attempt-text-352637,#352637)] flex items-center justify-center no-underline"
-							>
-								<svg
-									width="17"
-									height="17"
-									viewBox="0 0 24 24"
-									fill="none"
-									stroke="currentColor"
-									strokeWidth="1.8"
-									strokeLinecap="round"
-									strokeLinejoin="round"
-									aria-hidden="true"
-								>
-									<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
-									<path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
-								</svg>
-								<NotificationBadge className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-[#E5604A] text-white text-[10px] font-bold flex items-center justify-center border-solid border-2 border-white" />
-							</PageLink>
+							<NotificationMenu role="learner" iconSize={17} buttonClassName="relative w-9 h-9 rounded-full border-solid border-[1.5px] border-[var(--attempt-line-d6d4d0,#D6D4D0)] bg-[var(--attempt-bg-ffffff,#FFFFFF)] text-[var(--attempt-text-352637,#352637)] flex items-center justify-center p-0 cursor-pointer" badgeClassName="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-[#E5604A] text-white text-[10px] font-bold flex items-center justify-center border-solid border-2 border-white" />
 
 							<PageLink
 								page="AvatarMenu"

@@ -10,6 +10,7 @@ import { createSavedSpeakingAudioReader } from '../attempts/speaking-audio-feedb
 import { assessSpeakingTranscript, createSpeakingTranscriptPreparation, reviewSpeakingTranscript, type TranscriptLimitation } from '../attempts/speaking-feedback.service.js';
 import { calculateSpeakingBand, createSampleSpeakingRubric } from '../attempts/speaking-rubric.service.js';
 import { createSavedSpeakingTranscriber } from '../attempts/speaking-transcript.service.js';
+import type { TranscriptionResult } from '../../integrations/ai/transcription.js';
 import type { AiFeedbackCriterion } from './ai-feedback-contract.js';
 import type { ProcessAiFeedback } from './ai-feedback-queue.js';
 import { pilotTranscriber } from './ai-feedback-pilot.js';
@@ -38,13 +39,33 @@ export function createSpeakingFeedbackProcessor({ db = prisma, storage = supabas
       await assertLive();
       return provider.transcribe(audio, name, deadline ? AbortSignal.any([signal, deadline]) : signal, options);
     } };
+    // Bước chép lời đã xin mốc thời gian từng từ; bước chấm âm thanh dùng lại, không phiên âm lần hai.
+    const speechCache = new Map<string, TranscriptionResult>();
     const input = { attempts, storage: sampleStorage, fetchAudio: protectFetch(fetchAudio), clock };
     const gemini = { pilot, request: protectFetch(requestGemini) };
+    const assessAudio = async (sections: number[]) => {
+      const reviewer = createGeminiSpeakingRubricReviewer(gemini, true);
+      const read = createSavedSpeakingAudioReader({ ...input, transcriber, speechFor: (questionId, revision) => speechCache.get(`${questionId}:${revision}`) });
+      const recheck: (() => Promise<void>)[] = [];
+      const assess = createSampleSpeakingRubric({ attempts, reviewer, audioOnly: true, prepare: async (...args) => {
+        const clip = await read(...args);
+        recheck.push(clip.recheck);
+        return clip;
+      } });
+      const parts = [];
+      for (const section of sections) {
+        await assertLive();
+        parts.push(await assess(job.userId, job.skillAttemptId, section as 1 | 2 | 3));
+      }
+      await Promise.all(recheck.map(check => check()));
+      return { parts, model: reviewer.model };
+    };
 
     if (job.mode === 'SPEAKING_TRANSCRIPT' || job.mode === 'SPEAKING_RETRANSCRIPTION') {
       const versions = job.mode === 'SPEAKING_TRANSCRIPT' ? await loadVersions() : null;
       const prepare = createSpeakingTranscriptPreparation({ attempts,
-        transcribe: createSavedSpeakingTranscriber({ ...input, provider: transcriber }) });
+        transcribe: createSavedSpeakingTranscriber({ ...input, provider: transcriber,
+          ...(job.mode === 'SPEAKING_TRANSCRIPT' ? { onSpeech: (questionId, revision, speech) => { speechCache.set(`${questionId}:${revision}`, speech); } } : {}) }) });
       const prepared = [];
       for (const part of job.sections) {
         await assertLive();
@@ -65,13 +86,53 @@ export function createSpeakingFeedbackProcessor({ db = prisma, storage = supabas
         results.push(await assessSpeakingTranscript(item, reviewer));
       }
       await Promise.all(prepared.map(item => item.recheck()));
-      const complete = results.every(result => result.status === 'COMPLETED');
+      const textGroups = results.map((result, index) => result.group ?? { sectionNumber: job.sections[index], band: null,
+        criteria: speakingRubricCodes.map(code => ({ code, score: null, reason: code === 'PRONUNCIATION' || code === 'FLUENCY_COHERENCE'
+          ? 'AUDIO_REQUIRED' as const : 'TRANSCRIPT_INCOMPLETE' as const, comment: 'Chưa có dẫn chứng cho tiêu chí này.', evidence: [] })) });
+      // Chấm AI Speaking là một chức năng: sau bản chép lời, chấm tiếp bản ghi âm cho Phát âm và Trôi chảy.
+      // Bản ghi vượt giới hạn hoặc không dùng được (422) thì giữ kết quả từ bản chép lời như trước.
+      let audio: Awaited<ReturnType<typeof assessAudio>> | undefined;
+      try {
+        audio = await assessAudio(job.sections);
+      } catch (error) {
+        // Chỉ dừng hẳn khi job hết quyền xử lý hoặc bị hủy; mọi lỗi khác của bước âm thanh giữ kết quả theo bản chép lời.
+        if (signal.aborted || (error instanceof HttpError && error.statusCode === 410)) throw error;
+      }
+      const baseVersions = { ...versions, promptVersion: SPEAKING_FEEDBACK_PROMPT_VERSION, model: reviewer.model };
+      if (!audio) {
+        const complete = results.every(result => result.status === 'COMPLETED');
+        const groups = textGroups.map(group => ({ ...group, criteria: group.criteria.map(item =>
+          item.code === 'PRONUNCIATION' || item.code === 'FLUENCY_COHERENCE'
+            ? { ...item, reason: item.reason === 'AUDIO_REQUIRED' ? 'AUDIO_UNUSABLE' as const : item.reason } : item) }));
+        return { status: complete ? 'COMPLETED' : 'INSUFFICIENT_EVIDENCE', transcripts, result: {
+          overallBand: null, nextSteps: [], summary: 'Nhận xét từ bản chép lời của bài Speaking. Chưa chấm được bản ghi âm.', versions: baseVersions, groups,
+        } };
+      }
+      const groups = textGroups.map((group, index) => {
+        const criteria = group.criteria.map(item => {
+          const rated = audio.parts[index]?.criteria.find(entry => entry.code === item.code);
+          if (item.code !== 'PRONUNCIATION' && item.code !== 'FLUENCY_COHERENCE') return item;
+          if (!rated) return item;
+          return { code: item.code, score: rated.score, reason: rated.score === null ? 'AUDIO_UNUSABLE' as const : null,
+            comment: rated.comment ?? 'Chưa đủ dẫn chứng từ bản ghi.',
+            evidence: rated.evidence.map(({ kind, questionId, revision, startMs, endMs }) => ({ kind, questionId, revision, startMs, endMs })) };
+        });
+        const speakingCriteria = criteria.flatMap(item => item.code === 'TASK_ACHIEVEMENT' || item.code === 'TASK_RESPONSE' || item.code === 'COHERENCE_COHESION'
+          ? [] : [{ code: item.code, score: item.score }]);
+        return { ...group, criteria, band: calculateSpeakingBand(speakingCriteria) };
+      });
+      const complete = groups.every(group => group.band !== null);
+      const full = job.sections.length === 3;
+      // Band toàn bài như rubric Giáo viên WHOLE_SKILL: trung bình từng tiêu chí trên cả bài, rồi trung bình bốn tiêu chí, làm tròn 0,5 một lần.
+      const criterionMeans = speakingRubricCodes.map(code => {
+        const scores = groups.flatMap(group => group.criteria.filter(item => item.code === code && item.score !== null).map(item => item.score as number));
+        return scores.reduce((sum, value) => sum + value, 0) / scores.length;
+      });
+      const overallBand = complete && full
+        ? Math.round(criterionMeans.reduce((sum, value) => sum + value, 0) / criterionMeans.length * 2) / 2 : null;
       return { status: complete ? 'COMPLETED' : 'INSUFFICIENT_EVIDENCE', transcripts, result: {
-        overallBand: null, nextSteps: [], summary: 'Nhận xét từ bản chép lời của bài Speaking.',
-        versions: { ...versions, promptVersion: SPEAKING_FEEDBACK_PROMPT_VERSION, model: reviewer.model },
-        groups: results.map((result, index) => result.group ?? { sectionNumber: job.sections[index], band: null,
-          criteria: speakingRubricCodes.map(code => ({ code, score: null, reason: code === 'PRONUNCIATION' || code === 'FLUENCY_COHERENCE'
-            ? 'AUDIO_REQUIRED' as const : 'TRANSCRIPT_INCOMPLETE' as const, comment: 'Chưa có dẫn chứng cho tiêu chí này.', evidence: [] })) }),
+        overallBand, nextSteps: [], summary: 'Nhận xét từ bản chép lời và bản ghi âm của bài Speaking.',
+        versions: baseVersions, speaking: { transcriptModel: reviewer.model, audioModel: audio.model }, groups,
       } };
     }
 

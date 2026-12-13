@@ -1,6 +1,5 @@
 import PageLink from '../navigation/PageLink';
 import { useStudyResults, skillNames, type StudyResult } from '../../lib/learner/study-overview';
-import { describeWsRow } from '../../lib/learner/ws-history';
 import './learner-study.css';
 
 const shortDate = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeZone: 'Asia/Ho_Chi_Minh' });
@@ -24,14 +23,12 @@ export default function StudyResults() {
           const score = item.band !== null ? `Band ${item.band.toFixed(1)}` : item.accuracy !== null
             ? `${accuracyFormat.format(item.accuracy)}% đúng` : 'Chưa có điểm';
           const writingOrSpeaking = item.skill === 'WRITING' || item.skill === 'SPEAKING';
-          const published = writingOrSpeaking && describeWsRow(item).outcome === 'published';
-          const page = writingOrSpeaking ? (published ? 'ResultWS' : 'StudentAttemptDone') : 'ResultLR';
+          const page = writingOrSpeaking ? 'ResultWS' : 'ResultLR';
           const query = new URLSearchParams({ attempt: item.id });
-          if (page === 'StudentAttemptDone') query.set('skill', item.skill.toLowerCase());
 
           return <li key={item.id}>
             <PageLink page={page} query={query.toString()} className="learner-study-result h-full box-border text-inherit no-underline"
-              aria-label={`${page === 'StudentAttemptDone' ? 'Mở bài đã lưu' : 'Xem kết quả'} · ${item.title}`}>
+              aria-label={`Xem kết quả · ${item.title}`}>
               <div className="learner-study-result-info">
                 <div className="learner-study-result-tags">
                   <span className="learner-study-badge" data-skill={item.skill}>{skillNames[item.skill]}</span>

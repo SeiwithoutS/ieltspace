@@ -1,21 +1,18 @@
 import { useEffect, useRef, useState } from "react";
-import LearnerHeader from "../../components/navigation/LearnerHeader";
 import PageLink from "../../components/navigation/PageLink";
+import ResultHeader from "../../components/results/ResultHeader";
+import ResultPage from "../../components/results/ResultPage";
+import ResultPane from "../../components/results/ResultPane";
+import ResultStats from "../../components/results/ResultStats";
+import { resultButton, resultCard, resultMuted, resultOutline, resultRowLine, resultTones as tones, type ResultTone } from "../../components/results/result-ui";
 import { getLrResult, type LrResultDto } from "../../lib/attempts/lr-api";
 
-// Token theo ResultLR trên canvas; bố cục hai cột theo yêu cầu ngày 28/11/2026.
-const card =
-  "box-border [border:1.5px_solid_var(--attempt-line-d6d4d0)] [border-radius:22px] [background:var(--attempt-bg-ffffff)] [box-shadow:0_1px_2px_rgba(53,_38,_55,_0.04),_0_6px_16px_rgba(53,_38,_55,_0.07)]";
-const button =
-  "inline-flex items-center justify-center [height:42px] [padding:0_20px] rounded-full box-border font-semibold [font-size:14px] no-underline whitespace-nowrap";
-const outline =
-  " [border:1.5px_solid_var(--attempt-line-d6d4d0)] [background:var(--attempt-bg-ffffff)] [color:var(--attempt-text-352637)]";
-const muted = "[color:var(--attempt-text-706473)]";
-const rowLine = "[border-top:1px_solid_var(--attempt-line-e6e4e0)]";
-/** Hai khung đối chiếu cuộn riêng trên màn rộng, xếp chồng trên màn hẹp. */
-const pane = card + " flex min-w-0 flex-col overflow-hidden lg:h-[70vh]";
-const paneTitle =
-  "flex-none [padding:18px_24px_14px] [font-size:18px] font-semibold";
+// Token chung của trang kết quả nằm ở components/results/result-ui.
+const card = resultCard;
+const button = resultButton;
+const outline = resultOutline;
+const muted = resultMuted;
+const rowLine = resultRowLine;
 
 const TYPE_NAMES: Record<string, string> = {
   SENTENCE_COMP: "Sentence Completion",
@@ -95,17 +92,17 @@ function Transcript({
     holder.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
   }, [focus]);
   return (
-    <section
-      aria-label={
+    <ResultPane
+      scroll
+      label={
         reading ? `Bài đọc Passage ${section}` : `Transcript Section ${section}`
       }
-      className={pane}
-    >
-      <h2 className={"m-0 " + paneTitle}>
-        {reading
+      title={
+        reading
           ? `Bài đọc · Passage ${section}${transcript?.title ? ` · ${transcript.title}` : ""}`
-          : `Transcript · Section ${section}`}
-      </h2>
+          : `Transcript · Section ${section}`
+      }
+    >
       <div ref={box} className="min-h-0 flex-1 overflow-y-auto" tabIndex={0}>
         {!transcript?.lines.length && (
           <div
@@ -157,7 +154,7 @@ function Transcript({
           );
         })}
       </div>
-    </section>
+    </ResultPane>
   );
 }
 
@@ -203,8 +200,7 @@ function Answers({
   focused: number | null;
 }) {
   return (
-    <section aria-label="Đáp án từng câu" className={pane}>
-      <h2 className={"m-0 " + paneTitle}>Đáp án từng câu</h2>
+    <ResultPane scroll title="Đáp án từng câu">
       <div className="min-h-0 flex-1 overflow-y-auto" tabIndex={0}>
         {questions.map((q) => {
           const wrong = q.correct.some((ok) => !ok);
@@ -291,21 +287,9 @@ function Answers({
           );
         })}
       </div>
-    </section>
+    </ResultPane>
   );
 }
-
-/** Nền và chữ theo bảng màu chip kỹ năng của DESIGN, tự đổi theo chế độ tối. */
-const tones = {
-  sky: "[background:var(--attempt-bg-dde8fc)] [color:var(--attempt-text-2a55b8)]",
-  mint: "[background:var(--attempt-bg-dcede2)] [color:var(--attempt-text-2e6a48)]",
-  butter:
-    "[background:var(--attempt-bg-fbedbf)] [color:var(--attempt-text-7a5a0e)]",
-  lavender:
-    "[background:var(--attempt-bg-e8e4fa)] [color:var(--attempt-text-5543b0)]",
-  danger:
-    "[background:var(--attempt-bg-fbdcd3)] [color:var(--attempt-text-9d301e)]",
-};
 
 /** Chênh lệch với lượt trước: Thi thật so band, Practice so tỷ lệ đúng. */
 function improvement(result: LrResultDto) {
@@ -341,7 +325,7 @@ function Summary({ result }: { result: LrResultDto }) {
     label: string;
     value: string;
     sub?: string;
-    tone: string;
+    tone: ResultTone;
     change?: boolean;
   }[] = [
     ...(real
@@ -353,7 +337,7 @@ function Summary({ result }: { result: LrResultDto }) {
               result.band === null
                 ? "Chưa có thang band cho đề này"
                 : undefined,
-            tone: tones.sky,
+            tone: "sky" as const,
             change: true,
           },
         ]
@@ -362,14 +346,14 @@ function Summary({ result }: { result: LrResultDto }) {
       label: "Đúng",
       value: `${result.correct}/${result.total}`,
       sub: `${percent}%`,
-      tone: tones.mint,
+      tone: "mint" as const,
       change: !real,
     },
     {
       label: "Thời gian",
       value: clock(result.durationSeconds ?? 0),
       sub: real ? "Thi thật" : "đồng hồ đếm lên",
-      tone: tones.butter,
+      tone: "butter" as const,
     },
     {
       label: "Phần đã làm",
@@ -377,7 +361,7 @@ function Summary({ result }: { result: LrResultDto }) {
         ? "Full Test"
         : result.sections.map((n) => `${unit} ${n}`).join(", "),
       sub: `${result.total} câu`,
-      tone: tones.lavender,
+      tone: "lavender" as const,
     },
   ];
 
@@ -391,42 +375,26 @@ function Summary({ result }: { result: LrResultDto }) {
 
   return (
     <div className={card + " overflow-hidden"}>
-      <div className="flex flex-wrap gap-3 p-4">
-        {stats.map((stat) => (
-          <div
-            key={stat.label}
-            className={
-              "box-border min-w-[160px] flex-1 rounded-[16px] px-5 py-4 " +
-              stat.tone
-            }
-          >
-            <div className="[font-size:13px] font-semibold">{stat.label}</div>
+      <ResultStats
+        stats={stats.map((stat) => ({
+          label: stat.label,
+          value: stat.value,
+          sub: stat.sub,
+          tone: stat.tone,
+          footer: stat.change && change && (
             <div
               className={
-                "font-bold [line-height:1.25] tabular-nums " +
-                (stat.value.length > 12
-                  ? "[font-size:18px] py-1"
-                  : "[font-size:28px]")
+                "mt-1.5 inline-block rounded-full px-2.5 py-0.5 [font-size:12px] font-bold " +
+                (change.tone
+                  ? change.tone + " [box-shadow:0_0_0_1.5px_currentColor]"
+                  : "[background:var(--attempt-bg-ffffff)] [color:var(--attempt-text-706473)]")
               }
             >
-              {stat.value}
+              {change.text}
             </div>
-            {stat.sub && <div className="[font-size:13px]">{stat.sub}</div>}
-            {stat.change && change && (
-              <div
-                className={
-                  "mt-1.5 inline-block rounded-full px-2.5 py-0.5 [font-size:12px] font-bold " +
-                  (change.tone
-                    ? change.tone + " [box-shadow:0_0_0_1.5px_currentColor]"
-                    : "[background:var(--attempt-bg-ffffff)] [color:var(--attempt-text-706473)]")
-                }
-              >
-                {change.text}
-              </div>
-            )}
-          </div>
-        ))}
-      </div>
+          ),
+        }))}
+      />
       <div
         className={rowLine + " flex flex-col gap-3 [padding:18px_24px_22px]"}
       >
@@ -562,14 +530,7 @@ export default function LrResult({ attemptId }: { attemptId: string }) {
     };
   }, [attemptId, retry]);
 
-  const page = (children: React.ReactNode) => (
-    <div className="attempt-sans [color:var(--attempt-text-352637)] [background:var(--attempt-bg-fcfbf7)] [font-size:15px] [line-height:1.6] min-h-screen">
-      <LearnerHeader />
-      <main className="box-border [max-width:1320px] [margin:0_auto] [padding:36px_24px_56px] flex flex-col gap-6">
-        {children}
-      </main>
-    </div>
-  );
+  const page = (children: React.ReactNode) => <ResultPage>{children}</ResultPage>;
 
   if (!result)
     return page(
@@ -595,40 +556,38 @@ export default function LrResult({ attemptId }: { attemptId: string }) {
 
   return page(
     <>
-      <div className={"[font-size:13px] " + muted}>
-        Kết quả / {result.setName} · {result.title} / {name}
-      </div>
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="m-0 [font-size:28px] [line-height:1.25] attempt-sans [letter-spacing:-0.015em]">
-            Kết quả {name}
-          </h1>
-          <div className={"mt-1 " + muted}>
+      <ResultHeader
+        breadcrumb={`Kết quả / ${result.setName} · ${result.title} / ${name}`}
+        title={`Kết quả ${name}`}
+        subtitle={
+          <>
             Nộp lúc{" "}
             {new Date(result.completedAt).toLocaleString("vi-VN", {
               timeZone: "Asia/Ho_Chi_Minh",
             })}
             {result.mode === "REAL" ? "" : " · Practice không tính band"}
-          </div>
-        </div>
-        <div className="flex [gap:10px]">
-          <PageLink
-            page={reading ? "ReadingTest" : "ListeningTest"}
-            query={"examId=" + encodeURIComponent(result.examId)}
-            className={button + outline}
-          >
-            Làm lại
-          </PageLink>
-          <PageLink
-            page="PracticeHistory"
-            className={
-              button + " [background:var(--attempt-bg-352637)] [color:#FFFFFF]"
-            }
-          >
-            Về lịch sử
-          </PageLink>
-        </div>
-      </div>
+          </>
+        }
+        actions={
+          <>
+            <PageLink
+              page={reading ? "ReadingTest" : "ListeningTest"}
+              query={"examId=" + encodeURIComponent(result.examId)}
+              className={button + outline}
+            >
+              Làm lại
+            </PageLink>
+            <PageLink
+              page="PracticeHistory"
+              className={
+                button + " [background:var(--attempt-bg-352637)] [color:#FFFFFF]"
+              }
+            >
+              Về lịch sử
+            </PageLink>
+          </>
+        }
+      />
       <Summary result={result} />
       <Review result={result} />
     </>,

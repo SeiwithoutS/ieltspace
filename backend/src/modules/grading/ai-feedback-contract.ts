@@ -118,16 +118,18 @@ export const aiFeedbackResponseSchema = z.discriminatedUnion('status', [
   const { overallBand, groups } = response.result;
   if (!writing && response.result.writing) issue(['result', 'writing'], 'Writing metadata requires Writing mode.');
   const combined = !!response.result.speaking;
-  if (combined && response.mode !== 'SPEAKING_AUDIO') issue(['result', 'speaking'], 'Combined metadata requires audio mode.');
+  if (combined && !transcript && response.mode !== 'SPEAKING_AUDIO') issue(['result', 'speaking'], 'Combined metadata requires Speaking mode.');
+  // Chấm Speaking gộp: chạy ở job SPEAKING_TRANSCRIPT nhưng có cả điểm từ bản ghi âm (result.speaking).
+  const transcriptOnly = transcript && !combined;
   const wholeSpeaking = full && response.mode === 'SPEAKING_AUDIO';
   const expectedGroups = wholeSpeaking ? [null] : scope;
   if (groups.length !== expectedGroups.length || groups.some((group, index) => group.sectionNumber !== expectedGroups[index])) {
     issue(['result', 'groups'], 'Result groups must match the assessed scope.');
   }
   const complete = groups.every(group => group.criteria.every(item => item.score !== null));
-  const enoughEvidence = groups.every(group => group.criteria.every(item => item.score !== null || (transcript && audioCriterion(item.code))));
+  const enoughEvidence = groups.every(group => group.criteria.every(item => item.score !== null || (transcriptOnly && audioCriterion(item.code))));
   if ((response.status === 'COMPLETED') !== enoughEvidence) issue(['status'], 'Completion requires evidence for all criteria scored by the mode.');
-  if ((overallBand !== null) !== (full && complete && !transcript && response.status === 'COMPLETED')) {
+  if ((overallBand !== null) !== (full && complete && !transcriptOnly && response.status === 'COMPLETED')) {
     issue(['result', 'overallBand'], 'A full band requires a completed full-skill assessment with all criteria.');
   }
   groups.forEach((group, index) => {
@@ -138,12 +140,12 @@ export const aiFeedbackResponseSchema = z.discriminatedUnion('status', [
     const codes = new Set(group.criteria.map(item => item.code));
     if (expectedCriteria.some(code => !codes.has(code))) issue([...groupPath, 'criteria'], 'Expected one score per rubric criterion.');
     const groupComplete = group.criteria.every(item => item.score !== null);
-    if ((group.band !== null) !== (groupComplete && !transcript && !wholeSpeaking)) issue([...groupPath, 'band'], 'A section band requires a complete section rubric.');
+    if ((group.band !== null) !== (groupComplete && !transcriptOnly && !wholeSpeaking)) issue([...groupPath, 'band'], 'A section band requires a complete section rubric.');
     group.criteria.forEach((item, scoreIndex) => {
       const path = [...groupPath, 'criteria', scoreIndex];
       if ((item.score === null) !== (item.reason !== null)) issue(path, 'An unscored criterion requires a reason.');
       if (item.score !== null && !item.evidence.length) issue([...path, 'evidence'], 'A score requires evidence.');
-      if (transcript && audioCriterion(item.code) && (item.score !== null || item.reason !== 'AUDIO_REQUIRED')) {
+      if (transcriptOnly && audioCriterion(item.code) && (item.score !== null || (item.reason !== 'AUDIO_REQUIRED' && item.reason !== 'AUDIO_UNUSABLE'))) {
         issue(path, 'Transcript-only feedback cannot score these audio criteria.');
       }
       item.evidence.forEach((entry, evidenceIndex) => {
@@ -151,7 +153,7 @@ export const aiFeedbackResponseSchema = z.discriminatedUnion('status', [
         if (writing !== (entry.kind === 'WRITING_QUOTE') || !scope.includes(section) ||
             (group.sectionNumber !== null && group.sectionNumber !== section) ||
             (combined && entry.kind !== (audioCriterion(item.code) ? 'AUDIO_RANGE' : 'TRANSCRIPT_QUOTE')) ||
-            (entry.kind === 'AUDIO_RANGE' && (transcript || entry.endMs <= entry.startMs))) {
+            (entry.kind === 'AUDIO_RANGE' && (transcriptOnly || entry.endMs <= entry.startMs))) {
           issue([...path, 'evidence', evidenceIndex], 'Evidence must belong to the assessed source and section.');
         }
       });

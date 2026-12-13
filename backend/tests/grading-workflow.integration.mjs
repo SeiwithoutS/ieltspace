@@ -35,7 +35,7 @@ test('CREDIT-01, GRADE-01/02/03, SPK-11, USER-01, NOTIF-01 trên PostgreSQL cô 
       '18_ma_bao_mat_quan_tri.sql', '20_account_deletion.sql', '21_notifications_support_reports.sql',
       '23_announcements_and_notification_settings.sql', '26_speaking_attempts.sql', '30_ai_feedback_jobs.sql', '33_weekly_grading_credits.sql',
       '34_ai_feedback_previous_transcript.sql', '35_ai_feedback_jobs_by_mode.sql', '36_ai_feedback_speaking_transcript.sql',
-      '37_ai_feedback_repeat_transcription.sql']) {
+      '37_ai_feedback_repeat_transcription.sql', '38_ai_feedback_retained_band.sql']) {
       await db.exec(await readFile(new URL('../../docs/csdl/' + file, import.meta.url), 'utf8'));
     }
     // Hàm xóa chỉ dùng user_id của bảng mời nhân sự cũ.

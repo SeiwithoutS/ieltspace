@@ -380,7 +380,9 @@ function ResultWSBody({
 				footer={statusLine}
 				empty={
 					aiAvailable && hasContent
-						? "Chưa có điểm. Bấm “Chấm bằng AI” để nhận band tham khảo, hoặc gửi Giáo viên chấm."
+						? writing
+							? "Chưa có điểm. Bấm “Chấm bằng AI” để nhận band tham khảo, hoặc gửi Giáo viên chấm."
+							: "AI chấm từ vựng và ngữ pháp từ bản chép lời. Gửi Giáo viên chấm để nhận điểm đủ bốn tiêu chí."
 						: "Chưa có điểm cho bài này."
 				}
 			/>

@@ -7,10 +7,44 @@ Object.assign(process.env, {
   DATABASE_URL: 'postgresql://test:test@localhost:5432/test',
 });
 const { createGeminiSpeakingReviewer } = await import('../dist/integrations/ai/speaking-feedback.js');
+const { assessSpeakingTranscript } = await import('../dist/modules/attempts/speaking-feedback.service.js');
 
 const input = { part: 1, allowScores: false, answers: [
   { questionId: 'p1q0', prompt: 'Where is your hometown?', transcript: 'My hometown is a quiet coastal city.' },
 ] };
+
+for (const part of [1, 3]) test(`Part ${part}: nhận xét đúng từng bản ghi và chỉ một cặp điểm cho cả Part`, async () => {
+  const ids = [0, 1, 10].map(n => `p${part}q${n}`);
+  const answers = ids.map((questionId, index) => ({ questionId, prompt: 'Which book do you like?',
+    transcript: `I like book number ${index}. It has a very interesting story about a small mountain village.` }));
+  const prepared = { answers, base: { scope: { sections: [part] }, warnings: [] }, async recheck() {} };
+  let calls = 0;
+  const comments = Object.fromEntries(ids.slice().reverse().map(id => [id, 'Nhận xét cho ' + id]));
+  const reviewer = createGeminiSpeakingReviewer({ apiKey: 'test-key', request: async (_url, init) => {
+    calls++;
+    const body = JSON.parse(init.body);
+    const { parts } = body.contents[0];
+    assert.deepEqual(Object.keys(parts[0]), ['text']);
+    const payload = JSON.parse(parts[0].text);
+    assert.equal(payload.allowScores, true);
+    assert.deepEqual(payload.answers.map(answer => answer.questionId), ids);
+    assert.deepEqual(body.generationConfig.responseJsonSchema.properties.questionComments.required, ids);
+    const coherence = { comment: 'Ý rõ ràng.', evidence: [ids[2] + ':2'] };
+    const output = { questionComments: comments, coherence, lexical: { ...coherence, score: 7 },
+      grammar: { ...coherence, score: 6, evidence: [ids[0] + ':1', ids[1] + ':1'] } };
+    return Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(output) }] } }] });
+  } });
+  const { status, group } = await assessSpeakingTranscript(prepared, reviewer);
+  assert.equal(calls, 1);
+  assert.equal(status, 'COMPLETED');
+  assert.deepEqual(group.questionComments, ids.map(questionId => ({ questionId, comment: 'Nhận xét cho ' + questionId })));
+  assert.deepEqual(group.criteria.map(c => c.score), [null, 7, 6, null]);
+  assert.equal(group.band, null);
+  assert.equal(group.criteria[1].evidence[0].questionId, ids[2]);
+  assert.equal(group.criteria[2].evidence[1].quote, 'I like book number 1.');
+  delete comments[ids[1]];
+  await assert.rejects(assessSpeakingTranscript(prepared, reviewer), { code: 'INVALID_FEEDBACK_RESPONSE' });
+});
 
 test('Gemini nhận JSON chỉ có câu hỏi và văn bản mẫu, tách khóa khỏi URL', async () => {
   const payload = { lexical: {}, grammar: {}, coherence: {} };

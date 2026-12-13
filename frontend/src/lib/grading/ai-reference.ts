@@ -46,10 +46,12 @@ function snap(value: number, criterion: RubricCriterion) {
  * phần chấm cả kỹ năng (number = null) lấy trung bình các nhóm có điểm. Null nếu AI chưa có điểm.
  */
 export function aiScoreFor(ai: AiReference, group: RubricGroup, criterion: RubricCriterion, order?: CriterionOrder) {
+  if (ai.mode === 'SPEAKING_AUDIO' || ai.mode === 'SPEAKING_AZURE') return null;
   const values: number[] = [];
   for (const source of ai.groups) {
     if (group.number !== null && source.sectionNumber !== null && source.sectionNumber !== group.number) continue;
     const code = aiCriterionCodeAt(order, criterion.name, source.sectionNumber ?? group.number);
+    if (code === 'FLUENCY_COHERENCE' || code === 'PRONUNCIATION') return null;
     const score = source.criteria.find(item => item.code === code)?.score;
     if (typeof score === 'number') values.push(score);
   }

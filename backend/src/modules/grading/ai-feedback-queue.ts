@@ -8,7 +8,7 @@ import { speakingTranscriptsSchema, type AiFeedbackResponse, type SpeakingTransc
 const maxRuns = 3;
 const executionMs = 120_000;
 const azureExecutionMs = 600_000;
-// Chấm Speaking gộp: phiên âm, chấm bản chép lời và chấm bản ghi âm trong một job.
+// Một bài có thể cần phiên âm nhiều câu và nhận xét riêng từng Part.
 const speakingExecutionMs = 360_000;
 const leaseReserveMs = 30_000;
 const maxCleanup = 100;

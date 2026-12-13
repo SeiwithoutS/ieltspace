@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { TranscriptionProvider, TranscriptionResult } from '../../integrations/ai/transcription.js';
+import type { TranscriptionProvider } from '../../integrations/ai/transcription.js';
 import type { RecordingStorage } from '../../integrations/storage/recording-storage.js';
 import { HttpError } from '../../utils/http.js';
 import { RECORDING_MAX_BYTES } from './attempts.schemas.js';
@@ -70,14 +70,12 @@ export function signSavedSpeakingAudio(saved: SavedSpeakingRecording, storage: P
 
 type SavedTranscriptResult = { source: 'GROQ_WHISPER'; status: 'FINAL' | 'UNAVAILABLE'; text: string | null };
 
-export function createSavedSpeakingTranscriber({ attempts, storage, provider, fetchAudio = fetch, clock = () => new Date(), onSpeech }: {
+export function createSavedSpeakingTranscriber({ attempts, storage, provider, fetchAudio = fetch, clock = () => new Date() }: {
   attempts: Attempts;
   storage: Pick<RecordingStorage, 'createDownloadUrl'>;
   provider: TranscriptionProvider;
   fetchAudio?: typeof fetch;
   clock?: () => Date;
-  /** Có thì xin luôn mốc thời gian từng từ và trao kết quả để bước chấm âm thanh không phải phiên âm lại. */
-  onSpeech?: (questionId: string, revision: number | null, speech: TranscriptionResult) => void;
 }) {
   const running = new Map<string, Promise<SavedTranscriptResult>>();
 
@@ -101,10 +99,7 @@ export function createSavedSpeakingTranscriber({ attempts, storage, provider, fe
       if (!matchesSavedSpeakingRecording(saved, await readSaved())) throw staleRecording();
       let text: string;
       try {
-        const speech = await provider.transcribe(audio, `speaking.${extension}`, AbortSignal.timeout(25_000),
-          onSpeech ? { wordTimestamps: true } : undefined);
-        text = speech.text.trim();
-        onSpeech?.(questionId, saved.revision ?? null, speech);
+        text = (await provider.transcribe(audio, `speaking.${extension}`, AbortSignal.timeout(25_000))).text.trim();
       } catch (error) {
         if (error instanceof HttpError && error.status === 410) throw error;
         if (error instanceof HttpError && error.status === 429) throw new HttpError(429, 'TRANSCRIPT_RATE_LIMITED', 'Groq đã chạm hạn mức. Hãy thử lại sau.');

@@ -16,14 +16,14 @@ function jobDescription(job: Job, hasContent: boolean, exhausted: boolean) {
   switch (job.status) {
     case 'NOT_REQUESTED': return !hasContent ? 'Bài chưa có nội dung đã lưu để chấm.' : exhausted ? 'Bạn đã hết lượt chấm.'
       : job.mode === 'WRITING_TEXT' ? 'Dùng 1 lượt để chấm bài viết bằng AI.'
-        : 'Dùng 1 lượt để phiên âm, chấm bản chép lời và bản ghi âm bằng AI.';
+        : 'Dùng 1 lượt để phiên âm và chấm từ vựng, ngữ pháp từ bản chép lời.';
     case 'QUEUED': return 'Yêu cầu đã lưu và đang chờ xử lý.';
     case 'PROCESSING': return job.mode === 'SPEAKING_TRANSCRIPT'
-      ? job.transcripts ? 'AI đang chấm bản chép lời và bản ghi âm.' : 'Đang phiên âm bản ghi.'
+      ? job.transcripts ? 'AI đang chấm bản chép lời.' : 'Đang phiên âm bản ghi.'
       : 'Hệ thống đang chấm bài đã lưu.';
     case 'RETRY_SCHEDULED': return `${failureReasons[job.reason]} Dự kiến thử lại lúc ${retryDate.format(new Date(job.retryAt))}.`;
-    case 'FAILED': return job.mode === 'WRITING_TEXT' && job.retryable
-      ? `${job.reason === 'BUDGET_EXHAUSTED' ? 'Lần chấm trước bị chặn bởi giới hạn cũ.' : failureReasons[job.reason]} Chấm lại dùng lượt đã gửi.`
+    case 'FAILED': return job.retryable
+      ? `${job.reason === 'BUDGET_EXHAUSTED' ? 'Lần chấm trước bị chặn bởi giới hạn cũ.' : failureReasons[job.reason]} Chấm lại không trừ thêm lượt.`
       : failureReasons[job.reason];
     case 'EXPIRED': return 'Nội dung đã hết hạn lưu. Kết quả và dẫn chứng không còn hiển thị.';
     case 'INSUFFICIENT_EVIDENCE': return job.result ? 'Có nhận xét cho phần đủ dẫn chứng.' : 'Bài chưa có đủ dữ liệu để đưa ra nhận xét.';
@@ -150,6 +150,15 @@ export function JobResult({ result, mode, attempt, showBand = true }: { result: 
       options={result.groups.map(group => ({ value: String(group.sectionNumber), label: `Task ${group.sectionNumber}` }))} />}
     {visibleGroups.map(group => <section key={group.sectionNumber ?? 'full'} className={panel}>
       <h2 className="m-0 text-base font-semibold">{group.sectionNumber === null ? 'Tiêu chí toàn bài' : `${part} ${group.sectionNumber}`}</h2>
+      {group.questionComments?.length ? <>
+        <dl className="m-0 mt-3 divide-y divide-[var(--ui-line-soft)] text-sm">
+          {group.questionComments.map(({ questionId, comment }) => <div key={questionId} className="py-3 first:pt-0">
+            <dt className="font-semibold">{recordingLabel(questionId)}</dt>
+            <dd className="m-0 mt-1 break-words leading-relaxed">{comment}</dd>
+          </div>)}
+        </dl>
+        <h3 className="m-0 mt-2 text-sm font-semibold">Đánh giá chung Part {group.sectionNumber}</h3>
+      </> : null}
       {group.band !== null && <p className={`${hint} mt-1`}>Band phần này <strong className="tabular-nums">{band.format(group.band)}</strong></p>}
       {(result.speaking ? [
         { title: 'Bản chép lời', items: group.criteria.filter(item => item.code === 'LEXICAL_RESOURCE' || item.code === 'GRAMMATICAL_RANGE_ACCURACY') },
@@ -167,7 +176,7 @@ export function JobResult({ result, mode, attempt, showBand = true }: { result: 
             <dd className="col-span-2 m-0 min-w-0 break-words text-sm leading-relaxed">
               {item.comment}
               {item.reason && !coherenceOnly && <p className={`${hint} mt-1`}>{evidenceReasons[item.reason]}</p>}
-              {item.evidence.length > 0 && <ul className="m-0 mt-2 grid list-none gap-2 p-0" aria-label={`Dẫn chứng ${criteria[item.code].toLowerCase()}`}>
+              {item.evidence.length > 0 && <ul className="m-0 mt-2 grid list-none gap-2 p-0" aria-label={`Dẫn chứng ${coherenceOnly ? 'mạch ý' : criteria[item.code].toLowerCase()}`}>
                 {item.evidence.map((evidence, index) => <EvidenceItem key={index} evidence={evidence}
                   playback={playback?.range === evidence ? playback : undefined} play={range => void play(range)} />)}
               </ul>}

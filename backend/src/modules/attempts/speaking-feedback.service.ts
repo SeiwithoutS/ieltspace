@@ -14,7 +14,8 @@ const comment = z.object({
   evidence: z.array(z.object({ questionId: z.string(), quote: z.string().trim().min(1).max(500) }).strict()).min(1).max(3),
 }).strict();
 const score = comment.extend({ score: z.number().int().min(0).max(9).nullable() });
-const providerOutput = z.object({ lexical: score, grammar: score, coherence: comment }).strict();
+const providerOutput = z.object({ lexical: score, grammar: score, coherence: comment,
+  questionComments: z.record(z.string().trim().min(1).max(1500)).optional() }).strict();
 const normalize = (value: string) => value.replace(/\s+/g, ' ');
 const stale = () => new HttpError(409, 'RECORDING_REVISION_CHANGED', 'Bản ghi đã thay đổi. Hãy tải lại thông tin bài.');
 export type TranscriptLimitation = 'TRANSCRIPT_INCOMPLETE' | 'INSUFFICIENT_LANGUAGE_SAMPLE';
@@ -38,13 +39,18 @@ export async function reviewSpeakingTranscript(reviewer: SpeakingFeedbackReviewe
     return { code, score: estimate, reason: estimate === null ? limitation ?? 'INSUFFICIENT_CRITERION_EVIDENCE' : null,
       comment: value.comment, evidence: quotes };
   };
-  const { lexical, grammar, coherence } = response.data;
-  return [
+  const { lexical, grammar, coherence, questionComments } = response.data;
+  const multiple = input.part !== null && input.answers.length > 1;
+  if (multiple && (!questionComments || Object.keys(questionComments).length !== byQuestion.size ||
+      input.answers.some(({ questionId }) => !questionComments[questionId]))) throw invalidSpeakingFeedback();
+  const criteria = [
     { code: 'FLUENCY_COHERENCE', score: null, reason: 'AUDIO_REQUIRED', comment: coherence.comment, evidence: evidence(coherence) },
     scored('LEXICAL_RESOURCE', lexical),
     scored('GRAMMATICAL_RANGE_ACCURACY', grammar),
     { code: 'PRONUNCIATION', score: null, reason: 'AUDIO_REQUIRED', comment: 'Cần nghe bản ghi để nhận xét phát âm.', evidence: [] },
   ] satisfies AiFeedbackCriterion[];
+  return { criteria, ...(multiple && questionComments ? { questionComments: input.answers.map(({ questionId }) =>
+    ({ questionId, comment: questionComments[questionId] })) } : {}) };
 }
 
 export function createSpeakingTranscriptPreparation({ attempts, transcribe }: {
@@ -125,10 +131,10 @@ export async function assessSpeakingTranscript(prepared: Awaited<ReturnType<Retu
   reviewer: SpeakingFeedbackReviewer) {
   const { base, answers, recheck } = prepared;
   if (!answers.length) return { status: 'INSUFFICIENT_EVIDENCE' as const, group: null, versions: null };
-  const criteria = await reviewSpeakingTranscript(reviewer, { part: base.scope.sections[0], allowScores: !base.warnings.length, answers }, base.warnings[0]);
+  const review = await reviewSpeakingTranscript(reviewer, { part: base.scope.sections[0], allowScores: !base.warnings.length, answers }, base.warnings[0]);
   await recheck();
-  return { status: criteria[1].score !== null && criteria[2].score !== null ? 'COMPLETED' as const : 'INSUFFICIENT_EVIDENCE' as const,
-    group: { sectionNumber: base.scope.sections[0], band: null, criteria },
+  return { status: review.criteria[1].score !== null && review.criteria[2].score !== null ? 'COMPLETED' as const : 'INSUFFICIENT_EVIDENCE' as const,
+    group: { sectionNumber: base.scope.sections[0], band: null, ...review },
     versions: { promptVersion: SPEAKING_FEEDBACK_PROMPT_VERSION, provider: 'GEMINI', model: reviewer.model } };
 }
 

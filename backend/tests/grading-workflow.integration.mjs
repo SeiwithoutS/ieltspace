@@ -293,7 +293,22 @@ test('CREDIT-01, GRADE-01/02/03, SPK-11, USER-01, NOTIF-01 trên PostgreSQL cô 
     assert.equal(partial.rubric.scope, 'SECTION');
     assert.deepEqual(partial.rubric.groups.map(group => group.number), [1, 3]);
     assert.deepEqual(partial.speakingReference.transcripts, [restoredTranscript]);
-    assert.deepEqual(partial.speakingReference.result.groups, [group]);
+    assert.deepEqual(partial.speakingReference.result.groups, [{ ...group, criteria: group.criteria.slice(0, 3) }]);
+    assert.deepEqual(partial.aiFeedback.groups.map(part => part.criteria.map(item => [item.code, item.score])),
+      [[['LEXICAL_RESOURCE', 7], ['GRAMMATICAL_RANGE_ACCURACY', 6]]]);
+    assert.equal(partial.aiFeedback.overallBand, null);
+    const combined = { ...speaking.result, speaking: { audioModel: 'legacy', transcriptModel: 'legacy' },
+      overallBand: 7, groups: [{ ...group, band: 7, criteria: group.criteria.map(item => item.score === null
+        ? { ...item, score: 7, reason: null, comment: 'Nhận xét bản ghi cũ.' } : item) }] };
+    await db.query(`INSERT INTO public.ai_feedback_jobs (skill_attempt_id,exam_skill_id,mode,sections,status,details)
+      VALUES ($1,$2,'SPEAKING_TRANSCRIPT',ARRAY[1],'COMPLETED',$3::jsonb)`,
+      [partialId, partialExamSkill, JSON.stringify({ result: combined })]);
+    const fromCombined = await reviews.teacherView(teacher1, partialRequest);
+    assert.deepEqual(fromCombined.aiFeedback.groups, partial.aiFeedback.groups);
+    assert.equal(fromCombined.aiFeedback.overallBand, null);
+    assert.equal(fromCombined.speakingReference.result.groups[0].band, null);
+    assert.deepEqual(fromCombined.speakingReference.result.groups[0].criteria, group.criteria.slice(1, 3));
+    assert.deepEqual(fromCombined.speakingReference.transcripts, [restoredTranscript]);
     assert.equal((await reviews.learnerView(speaker, partialId)).speakingReference, undefined);
     await assert.rejects(reviews.teacherView(teacher2, partialRequest), { statusCode: 404 });
     assert.match((await reviews.teacherAudio(teacher1, partialRequest, 'p3q0')).url, /p3q0.webm\?ttl=/);

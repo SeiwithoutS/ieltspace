@@ -745,7 +745,6 @@ test('W/S đã lưu: quyền, phạm vi, đếm phiên và chạy lại job dọ
         const fixtureResponse = output => Response.json({ candidates: [{ finishReason: 'STOP',
           content: { parts: [{ text: JSON.stringify(output) }] } }] });
         let calls = 0;
-        let audioFeedback;
 
         await workerTest.test('worker chỉ nhận các kỹ năng được khai báo trong bộ xử lý', async () => {
           const sample = (await call('', 'post', { body: request(writing, [2]) })).body.id;
@@ -827,50 +826,76 @@ test('W/S đã lưu: quyền, phạm vi, đếm phiên và chạy lại job dọ
           }
         });
 
-        await workerTest.test('một job Speaking dùng một lần phiên âm và tách hai yêu cầu Gemini', async () => {
-          await enqueue('SPEAKING_AUDIO');
-          const { speakingAudioCodes } = await import('../dist/integrations/ai/speaking-rubric.js');
-          let transcriptions = 0;
-          const generated = [];
-          const pilot = createGeminiFeedbackPilot({ db: sql, clock, keys: [{ project: 'audio-project', secret: 'audio-fixture' }] });
+        await workerTest.test('Speaking chỉ gửi văn bản cho Gemini và lưu hai điểm theo Part', async () => {
+          await enqueue();
+          const script = expectedText + ' My favourite part of the walk is watching the fishing boats return to the harbour just before sunset.';
+          const messages = [];
+          const pilot = createGeminiFeedbackPilot({ db: sql, clock, keys: [{ project: 'text-project', secret: 'text-fixture' }] });
+          const transcriptions = [];
           const process = createSpeakingFeedbackProcessor({ db: sql, storage: sampleStorage, fetchAudio, clock, pilot,
             provider: { async transcribe(bytes, _filename, _signal, options) {
-              transcriptions++;
               assert.deepEqual(bytes, audioBytes);
-              assert.equal(options.wordTimestamps, true);
-              return { text: expectedText, durationSec: 8.74, paragraphs: [], words: [
-                { word: 'My', start: .2, end: .4 }, { word: 'hometown', start: .4, end: .9 }, { word: 'is', start: .9, end: 1.05 },
-              ] };
+              transcriptions.push(options);
+              return { text: script, durationSec: 8.74, paragraphs: [] };
             } },
-            requestGemini: async (url, init) => {
-              assert.match(String(url), /:generateContent$/);
-              const request = JSON.parse(init.body);
-              const clip = request.contents[0].parts.find(part => part.inlineData);
-              if (clip) assert.equal(clip.inlineData.data, audioBytes.toString('base64'));
-              else assert.match(request.contents[0].parts[0].text, /My hometown is a quiet coastal city/);
-              generated.push(clip ? 'audio' : 'transcript');
-              if (!clip) {
-                const feedback = { comment: 'Cụm từ mô tả rõ quê nhà.', evidence: [{ questionId, quote: 'a quiet coastal city' }] };
-                return fixtureResponse({ lexical: { ...feedback, score: null }, grammar: { ...feedback, score: null }, coherence: feedback });
-              }
-              const feedback = { score: null, comment: 'Nghe rõ cụm mở đầu.',
-                evidence: [{ questionId, windowId: 1, note: 'Nghe cụm mở đầu.' }] };
-              return fixtureResponse(Object.fromEntries(speakingAudioCodes.map(code => [code, feedback])));
+            requestGemini: async (_url, init) => {
+              messages.push(JSON.parse(init.body).contents);
+              const review = { comment: 'Cụm từ mô tả rõ quê nhà.', evidence: [{ questionId, quote: 'a quiet coastal city' }] };
+              return fixtureResponse({ lexical: { ...review, score: 7 }, grammar: { ...review, score: 6 }, coherence: review });
             },
           });
           await queue(process).runOnce();
-          const saved = await jobs.read(owner, id, 'SPEAKING_AUDIO');
-          assert.equal(transcriptions, 1);
-          assert.deepEqual(generated, ['audio', 'transcript']);
-          assert.equal(saved.result.versions.promptVersion, 'speaking-combined-v1');
-          assert.ok(saved.result.speaking.audioModel && saved.result.speaking.transcriptModel);
-          assert.deepEqual(saved.result.groups[0].criteria[1].evidence, [{ kind: 'TRANSCRIPT_QUOTE', questionId, quote: 'a quiet coastal city' }]);
-          assert.equal(saved.status, 'INSUFFICIENT_EVIDENCE');
+          const saved = await jobs.read(owner, id);
+          assert.deepEqual(transcriptions, [undefined]);
+          assert.equal(messages.length, 1);
+          const input = { part: 1, allowScores: true, answers: [{ questionId, prompt: 'Where is your hometown?', transcript: script }] };
+          assert.deepEqual(messages[0], [{ role: 'user', parts: [{ text: JSON.stringify(input) }] }]);
+          assert.equal(saved.status, 'COMPLETED');
+          assert.equal(saved.transcripts[0].text, script);
           assert.equal(saved.result.overallBand, null);
-          assert.deepEqual(saved.result.groups[0].criteria[3].evidence, [
-            { kind: 'AUDIO_RANGE', questionId, revision: 2, startMs: 200, endMs: 1_050 },
-          ]);
-          audioFeedback = saved.result;
+          assert.equal(saved.result.speaking, undefined);
+          const [group] = saved.result.groups;
+          assert.equal(group.band, null);
+          assert.deepEqual(group.criteria.map(item => item.score), [null, 7, 6, null]);
+          for (const criterion of group.criteria.filter(item => item.score !== null)) {
+            assert.deepEqual(criterion.evidence, [{ kind: 'TRANSCRIPT_QUOTE', questionId, quote: 'a quiet coastal city' }]);
+          }
+          for (const mode of ['SPEAKING_AUDIO', 'SPEAKING_AZURE']) {
+            await assert.rejects(process({ mode }), { code: 'AI_FEEDBACK_MODE_RETIRED' });
+          }
+        });
+
+        await workerTest.test('chấm lại Speaking lỗi định dạng dùng chính job, lượt và transcript đã lưu', async () => {
+          const jobId = await enqueue();
+          const cached = [{ questionId, source: 'GROQ_WHISPER', status: 'FINAL', text: expectedText, revision: 2 }];
+          await queue(async (_job, _live, _signal, publish) => {
+            await publish(cached);
+            throw new HttpError(502, 'INVALID_FEEDBACK_RESPONSE', 'invalid');
+          }).runOnce();
+          const failed = await jobs.read(owner, id);
+          assert.equal(failed.retryable, true);
+          const credit = async () => (await db.query('SELECT used_credit_id FROM public.ai_feedback_jobs WHERE id=$1', [jobId])).rows[0].used_credit_id;
+          const used = await credit();
+          assert.ok(used);
+          const retry = () => jobs.submit(owner, id, 'SPEAKING_TRANSCRIPT', undefined, failed.updatedAt);
+          const [first, duplicate] = await Promise.all([retry(), retry()]);
+          for (const entry of [first, duplicate]) {
+            assert.equal(entry.created, false);
+            assert.equal(entry.response.jobId, jobId);
+            assert.equal(entry.response.status, 'RETRY_SCHEDULED');
+            assert.deepEqual(entry.response.transcripts, cached);
+          }
+          assert.equal(await credit(), used);
+          const processor = createSpeakingFeedbackProcessor({ db: sql, storage: sampleStorage, clock,
+            pilot: createGeminiFeedbackPilot({ db: sql, clock, keys: [{ project: 'retry-text', secret: 'retry' }] }),
+            provider: { async transcribe() { assert.fail('Không phiên âm lại'); } },
+            requestGemini: async () => {
+              const item = { comment: 'Ý rõ.', evidence: [{ questionId, quote: 'a quiet coastal city' }] };
+              return fixtureResponse({ lexical: { ...item, score: null }, grammar: { ...item, score: null }, coherence: item });
+            } });
+          await queue(processor).runOnce();
+          assert.equal((await jobs.read(owner, id)).status, 'INSUFFICIENT_EVIDENCE');
+          assert.equal(await credit(), used);
         });
 
         await workerTest.test('dời đúng lịch 429 và 503, rồi dừng sau lần thứ ba', async () => {
@@ -954,10 +979,11 @@ test('W/S đã lưu: quyền, phạm vi, đếm phiên và chạy lại job dọ
         });
 
         await workerTest.test('quét xóa dẫn chứng và kết quả đã lưu khi đến hạn, không gửi provider', async () => {
-          await enqueue('SPEAKING_AUDIO');
-          const transcripts = [{ questionId, source: 'GROQ_WHISPER', status: 'FINAL' }];
-          await queue(async () => ({ ...noEvidence, result: audioFeedback, transcripts })).runOnce();
-          assert.deepEqual((await row()).details, { result: audioFeedback, transcripts });
+          await enqueue();
+          const transcripts = [{ questionId, source: 'GROQ_WHISPER', status: 'FINAL', text: expectedText, revision: 2 }];
+          const result = { ...transcriptFeedback.result, versions: { ...transcriptFeedback.result.versions, rubricRuleId: rubric.id } };
+          await queue(async () => ({ status: 'COMPLETED', result, transcripts })).runOnce();
+          assert.deepEqual((await row()).details, { result, transcripts });
           const original = (await repo.getAttempt(id)).contentExpiresAt;
           await db.query('UPDATE public.skill_attempts SET content_expires_at=$2 WHERE id=$1', [id, clock()]);
           try {

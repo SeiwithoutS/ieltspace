@@ -26,11 +26,27 @@ test('điền sẵn điểm AI theo từng Task, bỏ tiêu chí AI chưa có đ
   assert.equal(scores.some(score => score.sectionId === 's1' && score.criterionId === 'c3'), false);
 });
 
+test('phiếu Speaking mới chỉ điền Từ vựng và Ngữ pháp từ bản chép lời đúng Part', () => {
+  const rubric = {
+    criteria: ['Độ trôi chảy và mạch lạc', 'Từ vựng', 'Ngữ pháp', 'Phát âm']
+      .map((name, index) => ({ ...criteria[index], name })),
+    groups: [{ sectionId: 'p1', number: 1 }, { sectionId: 'p2', number: 2 }],
+  };
+  const speaking = { ...ai, mode: 'SPEAKING_TRANSCRIPT', overallBand: null, groups: [
+    { sectionNumber: 2, band: null, criteria: [item('FLUENCY_COHERENCE', null), item('LEXICAL_RESOURCE', 7),
+      item('GRAMMATICAL_RANGE_ACCURACY', 6), item('PRONUNCIATION', null)] },
+  ] };
+  assert.deepEqual(prefillScoresFromAi(rubric, speaking, 'SPEAKING'), [
+    { sectionId: 'p2', criterionId: 'c1', score: 7 },
+    { sectionId: 'p2', criterionId: 'c2', score: 6 },
+  ]);
+});
+
 test('chấm cả kỹ năng lấy trung bình các phần và làm tròn theo bước điểm', () => {
   assert.equal(aiScoreFor(ai, { sectionId: null, number: null }, criteria[2]), 7);
-  const speaking = { ...ai, groups: [{ sectionNumber: 1, band: null, criteria: [item('PRONUNCIATION', 6)] }, { sectionNumber: 2, band: null, criteria: [item('PRONUNCIATION', 7)] }] };
-  const pron = { id: 'p', name: 'Pronunciation', minimum: 0, maximum: 9, step: 1 };
-  assert.equal(aiScoreFor(speaking, { sectionId: null, number: null }, pron), 7);
+  const speaking = { ...ai, mode: 'SPEAKING_TRANSCRIPT', groups: [6, 7].map((value, index) => ({
+    sectionNumber: index + 1, band: null, criteria: [item('LEXICAL_RESOURCE', value)] })) };
+  assert.equal(aiScoreFor(speaking, { sectionId: null, number: null }, criteria[2]), 7);
 });
 
 test('ghép theo vị trí (order_no) kể cả khi tên tiêu chí không có từ khóa tiếng Anh', () => {
@@ -38,8 +54,13 @@ test('ghép theo vị trí (order_no) kể cả khi tên tiêu chí không có t
   const rubric = { criteria: renamed, groups: [{ sectionId: 's2', number: 2 }] };
   const scores = prefillScoresFromAi(rubric, ai, 'WRITING');
   assert.deepEqual(scores.map(item => [item.criterionId, item.score]), [['r0', 7], ['r1', 7], ['r2', 7], ['r3', 6]]);
-  const speaking = { ...ai, groups: [{ sectionNumber: null, band: null, criteria: [item('FLUENCY_COHERENCE', 5), item('PRONUNCIATION', 6)] }] };
+});
+
+test('phiếu giáo viên không nhận điểm audio cũ kể cả khi bài trước đây chấm gộp', () => {
+  const speaking = { ...ai, mode: 'SPEAKING_TRANSCRIPT', combined: true, groups: [{ sectionNumber: null, band: null,
+    criteria: [item('FLUENCY_COHERENCE', 5), item('PRONUNCIATION', 6), item('LEXICAL_RESOURCE', 7)] }] };
   const speak = ['A', 'B', 'C', 'D'].map((name, index) => ({ id: `s${index}`, name, minimum: 0, maximum: 9, step: 1 }));
-  assert.deepEqual(prefillScoresFromAi({ criteria: speak, groups: [{ sectionId: null, number: null }] }, speaking, 'SPEAKING')
-    .map(entry => [entry.criterionId, entry.score]), [['s0', 5], ['s3', 6]]);
+  const rubric = { criteria: speak, groups: [{ sectionId: null, number: null }] };
+  assert.deepEqual(prefillScoresFromAi(rubric, speaking, 'SPEAKING').map(entry => [entry.criterionId, entry.score]), [['s1', 7]]);
+  assert.deepEqual(prefillScoresFromAi(rubric, { ...speaking, mode: 'SPEAKING_AUDIO' }, 'SPEAKING'), []);
 });

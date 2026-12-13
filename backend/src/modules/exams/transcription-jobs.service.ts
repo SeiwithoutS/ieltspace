@@ -1,34 +1,12 @@
-import crypto from 'node:crypto';
+import { transcriptionStore } from './transcription-store.js';
 import { prisma } from '../../lib/prisma.js';
 import { env } from '../../config.js';
 import { HttpError } from '../../utils/http.js';
 import { downloadObject } from '../../integrations/storage/supabase-storage.js';
-import {
-  getTranscriptionProvider,
-  type TranscriptionParagraph,
-} from '../../integrations/ai/transcription.js';
+import { getTranscriptionProvider } from '../../integrations/ai/transcription.js';
 
-export interface TranscriptionJob {
-  id: string;
-  actorId: string;
-  skillId: string;
-  orderNo: number;
-  status: 'processing' | 'done' | 'error';
-  createdAt: number;
-  paragraphs?: TranscriptionParagraph[];
-  error?: string;
-}
-
-const jobsMap = new Map<string, TranscriptionJob>();
-
-function cleanupOldJobs(): void {
-  const oneHourAgo = Date.now() - 3600 * 1000;
-  for (const [id, job] of jobsMap.entries()) {
-    if (job.createdAt < oneHourAgo) {
-      jobsMap.delete(id);
-    }
-  }
-}
+const jobs = transcriptionStore();
+export const getTranscriptionJob = jobs.read;
 
 export async function startTranscriptionJob(params: {
   actorId: string;
@@ -36,8 +14,6 @@ export async function startTranscriptionJob(params: {
   orderNo: number;
   audioPath: string;
 }): Promise<{ jobId: string }> {
-  cleanupOldJobs();
-
   if (!env.GROQ_API_KEY) {
     throw new HttpError(
       503,
@@ -97,78 +73,10 @@ export async function startTranscriptionJob(params: {
     }
   }
 
-  const jobId = crypto.randomUUID();
-  const newJob: TranscriptionJob = {
-    id: jobId,
-    actorId: params.actorId,
-    skillId: params.skillId,
-    orderNo: params.orderNo,
-    status: 'processing',
-    createdAt: Date.now(),
-  };
-  jobsMap.set(jobId, newJob);
-
-  // Xử lý không đồng bộ trong nền
-  (async () => {
-    try {
-      const audioBuffer = await downloadObject(params.audioPath);
-      const filename = params.audioPath.split('/').pop() || 'audio.mp3';
-      const provider = getTranscriptionProvider();
-      const result = await provider.transcribe(audioBuffer, filename);
-
-      const currentJob = jobsMap.get(jobId);
-      if (currentJob) {
-        currentJob.status = 'done';
-        currentJob.paragraphs = result.paragraphs;
-      }
-    } catch (err: unknown) {
-      console.error('Transcription job error:', err);
-      const currentJob = jobsMap.get(jobId);
-      if (currentJob) {
-        currentJob.status = 'error';
-        currentJob.error =
-          err instanceof HttpError
-            ? err.message
-            : err instanceof Error
-            ? err.message
-            : 'Tạo transcript thất bại.';
-      }
-    }
-  })();
-
-  return { jobId };
-}
-
-export function getTranscriptionJob(
-  jobId: string,
-  actorId: string
-): {
-  status: 'processing' | 'done' | 'error';
-  paragraphs?: TranscriptionParagraph[];
-  message?: string;
-} {
-  cleanupOldJobs();
-
-  const job = jobsMap.get(jobId);
-  if (!job) {
-    throw new HttpError(
-      404,
-      'JOB_NOT_FOUND',
-      'Không tìm thấy tác vụ tạo transcript hoặc tác vụ đã hết hạn.'
-    );
-  }
-
-  if (job.actorId !== actorId) {
-    throw new HttpError(
-      403,
-      'FORBIDDEN',
-      'Bạn không có quyền xem tác vụ này.'
-    );
-  }
-
-  return {
-    status: job.status,
-    paragraphs: job.paragraphs,
-    message: job.error,
-  };
+  return jobs.start(params, async () => {
+    const audio = await downloadObject(params.audioPath);
+    const filename = params.audioPath.split('/').pop() || 'audio.mp3';
+    const result = await getTranscriptionProvider().transcribe(audio, filename, AbortSignal.timeout(240_000));
+    return result.paragraphs;
+  });
 }

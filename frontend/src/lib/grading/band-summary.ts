@@ -35,6 +35,24 @@ const taskName = 'Hoàn thành yêu cầu Task';
 export const partialBandLabel = (writing: boolean, sections: number[]) =>
   `Band ${writing ? 'Task' : 'Part'} ${sections.join(', ')}`;
 
+/** Chỉ ghép band phần cũ khi bản chép lời mới thuộc đúng phần đó. */
+export function savedAiScores(main?: JobScores, legacy?: JobScores) {
+  const scores = (job?: JobScores) => job?.result ?? job?.retainedScores ?? job?.previousTranscript?.result;
+  const primary = scores(main);
+  const previous = scores(legacy);
+  if (!primary || !previous || primary.overallBand !== null) return primary ?? previous;
+  const current = primary.groups.length === 1 ? primary.groups[0] : undefined;
+  if (current?.sectionNumber != null) {
+    const old = previous.groups.length === 1 ? previous.groups[0] : undefined;
+    if (current.band == null && old?.sectionNumber === current.sectionNumber && old.band != null) {
+      return { ...primary, groups: [{ ...current, band: old.band }] };
+    }
+    return primary;
+  }
+  return previous.overallBand != null ? previous : primary;
+}
+type JobScores = { status: string; result?: AiResult | null; retainedScores?: AiResult; previousTranscript?: { result: AiResult } };
+
 export function aiBandView(result: AiResult, writing: boolean): BandView {
   const keys: string[] = [];
   const scores = new Map<string, { name: string; values: number[] }>();

@@ -2,6 +2,7 @@ import { userStatuses } from '../../../lib/admin-users/api';
 import { styleOf } from '../../../lib/shared/styles';
 import { buttonClass, controlClass } from '../../../components/shared/ui';
 
+export const defaultTeacherMaxPending = 10;
 export const directoryMuted = 'text-[var(--attempt-text-706473,#706473)]';
 export const loginMethodLabel = { PASSWORD: 'Email', GOOGLE: 'Google' };
 // Nút và ô nhập theo DESIGN.md 12.1–12.2 (component dùng chung ở components/shared/ui).

@@ -193,7 +193,7 @@ export default function AttemptDoneSummary(props: AttemptDoneSummaryProps) {
       ))}
       {upload.state !== "done" && upload.state !== "local" && (
       <p>
-        {(writing ? "Bài viết" : "Bản ghi") + " được giữ 14 ngày kể từ lúc hoàn thành. Hạn lưu sẽ hiện ở đây khi bài được chốt."}
+        {(writing ? "Bài viết" : "Bản ghi") + " được giữ 30 ngày kể từ lúc hoàn thành. Hạn lưu sẽ hiện ở đây khi bài được chốt."}
       </p>
       )}
       {!writing && props.recordings.length > 0 && (

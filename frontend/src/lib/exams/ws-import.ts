@@ -287,7 +287,15 @@ export function parseWsSheets(skill: WsSkill, sheets: Record<string, string[][] 
 }
 
 /** Test đích phải đã có, hoặc là Test kế tiếp (sẽ được tạo mới). Trả về thông báo lỗi hoặc null. */
-export function testTargetIssue(testNo: number, testCount: number): string | null {
+export function testTargetIssue(testNo: number, tests: number | number[]): string | null {
+  if (Array.isArray(tests)) {
+    const used = new Set(tests);
+    let next = 1;
+    while (used.has(next)) next++;
+    if (used.has(testNo) || testNo === next) return null;
+    if (next <= tests.length) return `Chưa thể tạo Test ${testNo} vì còn thiếu Test ${next}.`;
+  }
+  const testCount = typeof tests === 'number' ? tests : tests.length;
   if (testNo <= testCount + 1) return null;
   return `Bộ đề hiện có ${testCount} Test, nên chỉ nhập được vào Test 1 đến ${testCount + 1}. Test ${testNo} chưa thể tạo vì còn thiếu Test ${testCount + 1}.`;
 }

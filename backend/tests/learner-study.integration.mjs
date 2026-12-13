@@ -85,6 +85,13 @@ test('Study goals, Flashcard sessions and check-ins persist with independent pro
     assert.ok(second.effectiveFrom >= first.effectiveFrom);
     assert.deepEqual((await call('/goals')).body.history.map(row => row.id), [second.id, first.id]);
     assert.equal((await call('/goals', 'get', {}, other)).body.current, null);
+    const edit = async (editedField, changes) => (await call('/goals', 'post', { ...goal, editedField, ...changes })).body.current;
+    const fromA = await edit('overall', { overall: 8 });
+    assert.equal(fromA.dailySessions, 3);
+    const fromB = await edit('dailySessions', { dailySessions: 4 });
+    assert.equal(fromB.overall, 8);
+    assert.equal((await edit('dailySessions', { dailySessions: 4 })).id, fromB.id);
+    await call('/goals', 'post', { ...goal, dailySessions: 3 });
 
     const result = { id: randomUUID(), ownerId: learner, title: 'Ôn từ', finishedAt: Date.now() - 60_000, elapsedSeconds: 26, reason: 'stopped',
       source: { type: 'REVIEW' }, cardIds: [word1, word2], reviews: [{ wordId: word1, remembered: false }] };
@@ -144,6 +151,7 @@ test('Study goals, Flashcard sessions and check-ins persist with independent pro
     const examSet = randomUUID();
     const exam = randomUUID();
     const listening = randomUUID();
+    const reading = randomUUID();
     const writing = randomUUID();
     await db.query(`INSERT INTO public.exam_sets VALUES ($1,'Bộ đề thử')`, [examSet]);
     await db.query(`INSERT INTO public.exams VALUES ($1,$2,'Test 1')`, [exam, examSet]);
@@ -152,8 +160,10 @@ test('Study goals, Flashcard sessions and check-ins persist with independent pro
       const attempt = randomUUID();
       const score = randomUUID();
       await db.query(`INSERT INTO public.attempts VALUES ($1,$2,$3,$4,$5,now())`, [attempt, owner, exam, scope, status]);
-      await db.query(`INSERT INTO public.skill_attempts (id,attempt_id,exam_skill_id,status,completed_at,band_score,accuracy)
-        VALUES ($1,$2,$3,'COMPLETED',now(),$4,$5)`, [score, attempt, skillId, band, accuracy]);
+      const real = scope === 'FULL_SKILL' || scope === 'FULL_EXAM';
+      await db.query(`INSERT INTO public.skill_attempts (id,attempt_id,exam_skill_id,status,completed_at,band_score,accuracy,mode,total_questions)
+        VALUES ($1,$2,$3,'COMPLETED',now(),$4,$5,$6,$7)`, [score, attempt, skillId, band, accuracy,
+        real ? 'REAL' : 'PRACTICE', real && [listening, reading].includes(skillId) ? 40 : null]);
       return score;
     };
     const bandId = await saveScore(learner, listening, 'FULL_SKILL', 'COMPLETED', 0, 20);
@@ -174,7 +184,7 @@ test('Study goals, Flashcard sessions and check-ins persist with independent pro
     assert.equal((await call('/results', 'get', {}, learner, { group: 'WS', before: bandId })).body.items.length, 0);
     assert.deepEqual(results.find(item => item.id === bandId), {
       id: bandId, title: 'Bộ đề thử · Test 1', completedAt: results.find(item => item.id === bandId).completedAt,
-      skill: 'LISTENING', form: null, scope: 'FULL_SKILL', band: 0, accuracy: null, correct: null, total: null,
+      skill: 'LISTENING', form: null, scope: 'FULL_SKILL', band: 0, accuracy: null, correct: null, total: 40,
     });
     assert.equal(results.find(item => item.id === practiceId).band, null);
     const request = randomUUID();
@@ -255,7 +265,6 @@ test('Study goals, Flashcard sessions and check-ins persist with independent pro
     await assert.rejects(call('/activity-calendar', 'get', {}, learner, { year: '2199' }), { code: 'INVALID_ACTIVITY_YEAR' });
     await assert.rejects(call('/activity-calendar', 'get', {}, learner, { year: '2025.5' }), { code: 'INVALID_ACTIVITY_YEAR' });
 
-    const reading = randomUUID();
     const speaking = randomUUID();
     await db.query(`INSERT INTO public.exam_skills VALUES
       ($1,$2,'READING','ACADEMIC'),($3,$2,'SPEAKING',null)`, [reading, exam, speaking]);
@@ -301,14 +310,82 @@ test('Study goals, Flashcard sessions and check-ins persist with independent pro
     const progressAfter = (await call('/progress')).body;
     assert.equal(progressAfter.todayGoalSessions, progressBefore.todayGoalSessions + 1);
     const dashboardAfterPractice = (await call('/dashboard')).body;
-    // Bài Practice cả kỹ năng có điểm Giáo viên (không AI) cũng tính: mỗi bài W/S một band.
-    assert.equal(dashboardAfterPractice.latestBands.WRITING.band, 8.5);
-    assert.equal(dashboardAfterPractice.bandAverages.WRITING.count, recentDashboard.bandAverages.WRITING.count + 1);
-    assert.equal(dashboardAfterPractice.bandAverages.WRITING.latest, 8.5);
+    // Practice vẫn có trong lịch sử nhưng không thay đổi band Thi thật.
+    assert.deepEqual(dashboardAfterPractice.latestBands.WRITING, recentDashboard.latestBands.WRITING);
+    assert.deepEqual(dashboardAfterPractice.bandAverages.WRITING, recentDashboard.bandAverages.WRITING);
     assert.ok((await call('/results', 'get', {}, learner, { kind: 'band', skill: 'WRITING' })).body.items
       .some(row => row.id === partialWriting && row.band === 8.5));
 
+    await t.test('Trung bình chỉ lấy Thi thật đủ kỹ năng trong một đề, tách biệt với hoạt động và lịch sử', async () => {
+      const user = randomUUID();
+      await db.query('INSERT INTO public.users(id) VALUES ($1)', [user]);
+      const score = async (skill, band, mode, sections, total = null, scope = 'FULL_SKILL') => {
+        const id = await saveScore(user, skill, scope, 'COMPLETED', band, null);
+        await db.query('UPDATE public.skill_attempts SET mode=$2,total_questions=$3 WHERE id=$1', [id, mode, total]);
+        if (sections) {
+          await db.query('UPDATE public.attempts SET selected_scope=$2::jsonb WHERE id=(SELECT attempt_id FROM public.skill_attempts WHERE id=$1)',
+            [id, JSON.stringify({ wsSections: sections })]);
+          const request = randomUUID();
+          await db.query("INSERT INTO public.grading_requests VALUES ($1,$2,'COMPLETED')", [request, id]);
+          await db.query("INSERT INTO public.grading_reviews VALUES ($1,'PUBLISHED',now())", [request]);
+        }
+      };
+      const dash = async days => (await call('/dashboard', 'get', {}, user, { days: String(days) })).body;
+      await score(listening, 9, 'REAL', null, 39);
+      await score(reading, 9, 'PRACTICE', null, 40);
+      await score(reading, 9, null, null, 40);
+      await score(writing, 9, 'REAL', [2]);
+      await score(speaking, 9, 'REAL', [1, 3]);
+      await score(speaking, 8, 'PRACTICE', [1, 2, 3]);
+      assert.deepEqual((await dash(7)).bandAverages, {});
+      await score(listening, 5, 'REAL', null, 40, 'FULL_EXAM');
+      await score(reading, 7, 'REAL', null, 40);
+      await score(speaking, 6, 'REAL', [1, 2, 3]);
+      await score(writing, 6, 'REAL', [1, 2]);
+      await score(writing, 7, 'REAL', [1, 2]);
+      await score(writing, 5, 'PRACTICE', [1, 2]);
+      const week = await dash(7);
+      assert.equal(week.skills.WRITING, 4);
+      assert.deepEqual(week.bandAverages, {
+        LISTENING: { average: 5, count: 1, latest: 5, previous: null },
+        READING: { average: 7, count: 1, latest: 7, previous: null },
+        SPEAKING: { average: 6, count: 1, latest: 6, previous: null },
+        WRITING: { average: 6.5, count: 2, latest: 7, previous: 6 },
+      });
+      assert.equal(week.latestBands.WRITING.band, 7);
+      assert.deepEqual((await dash(30)).bandAverages, week.bandAverages);
+    });
+
     await t.test('Band W/S lấy điểm AI khi chưa có điểm Giáo viên và Giáo viên công bố thì thay hẳn', async () => {
+      const single = randomUUID();
+      await db.query('INSERT INTO public.users(id) VALUES ($1)', [single]);
+      const partId = await saveScore(single, writing, 'SECTION', 'COMPLETED', null, null);
+      await db.query(`INSERT INTO public.ai_feedback_jobs(skill_attempt_id,exam_skill_id,mode,status,retained_band)
+        VALUES ($1,$2,'WRITING_TEXT','EXPIRED',$3::jsonb)`, [partId, writing, JSON.stringify({ overallBand: null, groups: [{ sectionNumber: 2, band: 7 }] })]);
+      const item = (await call('/results', 'get', {}, single, { group: 'WS', kind: 'all' })).body.items[0];
+      assert.deepEqual([item.band, item.bandSource], [7, 'AI']);
+      assert.deepEqual((await call('/dashboard', 'get', {}, single)).body.bandAverages, {});
+
+      await db.query("UPDATE public.attempts SET attempt_type='FULL_SKILL', selected_scope=$2::jsonb WHERE user_id=$1",
+        [single, JSON.stringify({ wsSections: [2] })]);
+      await db.query("UPDATE public.skill_attempts SET mode='PRACTICE' WHERE id=$1", [partId]);
+      for (const status of ['EXPIRED', 'COMPLETED']) {
+        if (status === 'COMPLETED') {
+          await db.query("UPDATE public.ai_feedback_jobs SET status='COMPLETED', details=jsonb_build_object('result',retained_band), retained_band=null WHERE skill_attempt_id=$1", [partId]);
+        }
+        for (const query of [{ kind: 'all', group: 'WS' }, { kind: 'all' }]) {
+          const row = (await call('/results', 'get', {}, single, query)).body.items[0];
+          assert.deepEqual([row.band, row.bandSource, row.sections], [7, 'AI', [2]]);
+        }
+        assert.deepEqual((await call('/dashboard', 'get', {}, single)).body.bandAverages, {});
+        assert.deepEqual((await call('/results', 'get', {}, single, { kind: 'band' })).body.items, []);
+      }
+      for (const wsSections of [[1], [1, 2]]) {
+        await db.query('UPDATE public.attempts SET selected_scope=$2::jsonb WHERE user_id=$1', [single, JSON.stringify({ wsSections })]);
+        const row = (await call('/results', 'get', {}, single, { group: 'WS', kind: 'all' })).body.items[0];
+        assert.deepEqual([row.band, row.bandSource], [null, null]);
+      }
+
       const aiLearner = randomUUID();
       await db.query('INSERT INTO public.users(id) VALUES ($1)', [aiLearner]);
       const attemptId = await saveScore(aiLearner, writing, 'FULL_SKILL', 'COMPLETED', null, null);
@@ -321,6 +398,8 @@ test('Study goals, Flashcard sessions and check-ins persist with independent pro
       assert.deepEqual((await call('/dashboard', 'get', {}, aiLearner)).body.bandAverages, {});
       await aiJob('COMPLETED', 6.5);
       assert.deepEqual([(await rows())[0].band, (await rows())[0].bandSource], [6.5, 'AI']);
+      assert.deepEqual((await call('/dashboard', 'get', {}, aiLearner)).body.bandAverages, {});
+      await db.query("UPDATE public.skill_attempts SET mode='REAL' WHERE id=$1", [attemptId]);
       const dashboard = (await call('/dashboard', 'get', {}, aiLearner)).body;
       assert.equal(dashboard.latestBands.WRITING.band, 6.5);
       assert.equal(dashboard.bandAverages.WRITING.average, 6.5);

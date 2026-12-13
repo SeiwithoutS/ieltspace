@@ -12,7 +12,11 @@ test('overallBand', () => {
   assert.equal(m.overallBand({ LISTENING: 7, READING: 6.5, WRITING: 6 }), null);
   assert.equal(m.overallBand({ LISTENING: 7, READING: 6.5, WRITING: 6, SPEAKING: 6 }), 6.5);
 });
-test('bandDelta', () => {
+test('Chênh lệch của điểm trung bình với band mục tiêu theo số đang hiển thị', () => {
+  assert.deepEqual(m.bandDelta(6.5, 7.5), { text: '−1,0', tone: 'down' });
+  assert.deepEqual(m.bandDelta(6.55, 6.5), { text: '+0,1', tone: 'up' });
+  assert.equal(m.bandDelta(6.47, 6.5), null);
+  assert.equal(m.bandDelta(6, 0), null);
   assert.deepEqual(m.bandDelta(7, 5.5), { text: '+1,5', tone: 'up' });
   assert.deepEqual(m.bandDelta(5.5, 6.5), { text: '−1,0', tone: 'down' });
   assert.equal(m.bandDelta(6, 6), null);

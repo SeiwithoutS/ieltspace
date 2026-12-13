@@ -1,26 +1,20 @@
-import test from 'node:test';
 import assert from 'node:assert/strict';
+import { examTest } from './fixtures/test-database.mjs';
 
-const { prisma } = await import('../dist/lib/prisma.js');
-const {
-  createExamSet,
-  deleteExamSet,
-} = await import('../dist/modules/exams/exam-sets.service.js');
-const { addTest } = await import('../dist/modules/exams/exam-tests.service.js');
-const {
-  createSkill,
-  publishSkill,
-} = await import('../dist/modules/exams/exam-skills.service.js');
-const {
-  getEditorSkill,
-  saveSkillContent,
-  createRevisionDraft,
-  deleteSkill,
-} = await import('../dist/modules/exams/exam-editor.service.js');
+examTest('Exam Editor Services: E1-E6 and WS-01 through WS-12 with PostgreSQL', async (prisma, ADMIN_ID) => {
+  const { createExamSet } = await import('../dist/modules/exams/exam-sets.service.js');
+  const { addTest } = await import('../dist/modules/exams/exam-tests.service.js');
+  const {
+    createSkill,
+    publishSkill,
+  } = await import('../dist/modules/exams/exam-skills.service.js');
+  const {
+    getEditorSkill,
+    saveSkillContent,
+    createRevisionDraft,
+    deleteSkill,
+  } = await import('../dist/modules/exams/exam-editor.service.js');
 
-const ADMIN_ID = 'f8c7ad11-e1f5-411b-b962-13717ef31913';
-
-test('Exam Editor Services: E1-E6 and WS-01 through WS-12 with PostgreSQL', async () => {
   // 1. Create a test set and test
   const setName = `Editor Test Set ${Date.now()}`;
   const examSet = await createExamSet(
@@ -36,10 +30,7 @@ test('Exam Editor Services: E1-E6 and WS-01 through WS-12 with PostgreSQL', asyn
   const testId = updatedSet.tests[0].id;
   assert.ok(testId);
 
-  let writingSkillId = null;
-  let speakingSkillId = null;
-
-  try {
+  {
     // 2. Create Writing Academic skill
     const setWithWriting = await createSkill(
       testId,
@@ -49,7 +40,7 @@ test('Exam Editor Services: E1-E6 and WS-01 through WS-12 with PostgreSQL', asyn
     );
     const writingSlot = setWithWriting.tests[0].slots.WRITING_ACADEMIC;
     assert.ok(writingSlot.draftId);
-    writingSkillId = writingSlot.draftId;
+    const writingSkillId = writingSlot.draftId;
 
     // E1: Get Editor Skill for new Writing draft
     const editorWriting = await getEditorSkill(writingSkillId);
@@ -177,9 +168,11 @@ test('Exam Editor Services: E1-E6 and WS-01 through WS-12 with PostgreSQL', asyn
     assert.equal(slotAfterDelRev.liveId, writingSkillId);
     assert.equal(slotAfterDelRev.draftId, null);
 
+  }
+  {
     // 3. Create Speaking skill
     const setWithSpeaking = await createSkill(testId, 'SPEAKING', null, ADMIN_ID);
-    speakingSkillId = setWithSpeaking.tests[0].slots.SPEAKING.draftId;
+    const speakingSkillId = setWithSpeaking.tests[0].slots.SPEAKING.draftId;
     assert.ok(speakingSkillId);
 
     const editorSpeaking = await getEditorSkill(speakingSkillId);
@@ -234,10 +227,5 @@ test('Exam Editor Services: E1-E6 and WS-01 through WS-12 with PostgreSQL', asyn
     const setAfterDelSpeaking = await deleteSkill(speakingSkillId, ADMIN_ID);
     const slotAfterDelSpeaking = setAfterDelSpeaking.tests[0].slots.SPEAKING;
     assert.equal(slotAfterDelSpeaking, null);
-  } finally {
-    // Cleanup test set
-    if (examSet?.id) {
-      await deleteExamSet(examSet.id, ADMIN_ID).catch(() => {});
-    }
   }
 });

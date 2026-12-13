@@ -1,28 +1,29 @@
 // Opt-in: tests only vocabulary routes inside one transaction that always rolls back.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import '../dist/config.js';
-import { prisma } from '../dist/lib/prisma.js';
-import { createVocabularyAdminRouter, createVocabularyLibraryRouter } from '../dist/modules/vocabulary/vocabulary.routes.js';
+import { randomUUID } from 'node:crypto';
+import { useTestDatabase } from './fixtures/test-database.mjs';
 
-test('dev draft API persists, detects revision conflict and rolls back fixture', {skip:process.env.TEST_VOCABULARY_DB !== '1'}, async () => {
+test('dev draft API persists, detects revision conflict and rolls back fixture', {skip:process.env.TEST_VOCABULARY_DB !== '1' || !process.env.TEST_DATABASE_URL}, async () => {
+  useTestDatabase(process.env.TEST_DATABASE_URL);
+  const { prisma } = await import('../dist/lib/prisma.js');
+  const { createVocabularyAdminRouter, createVocabularyLibraryRouter } = await import('../dist/modules/vocabulary/vocabulary.routes.js');
   const rollback = new Error('ROLLBACK_VOCABULARY_TEST');
   let fixtureId;
   try {
     await assert.rejects(prisma.$transaction(async tx => {
-      const users = await tx.$queryRaw`select id from public.users where role = 'ADMIN' and status = 'ACTIVE' limit 1`;
-      assert.ok(users[0], 'A dev admin profile is required');
+      const admin = await tx.users.create({ data: { id: randomUUID(), role: 'ADMIN', status: 'ACTIVE', full_name: 'Vocabulary QA' } });
       // Reuse real SQL and handlers, but keep every write in the outer rollback transaction.
       const db = { $queryRaw: tx.$queryRaw.bind(tx), $transaction: fn => fn(tx) };
       const router = createVocabularyAdminRouter(db);
       const request = (method, path, body = {}, id = fixtureId) => new Promise((resolve,reject) => {
         const route = router.stack.find(layer => layer.route?.path === path && layer.route.methods[method]).route;
         const response = { set(){return this;}, status(){return this;}, json:resolve, end:resolve };
-        route.stack.at(-1).handle({params:{id},body,appUser:users[0]},response,reject);
+        route.stack.at(-1).handle({params:{id},body,appUser:admin},response,reject);
       });
       const created = await request('post','/',{title:'Vocabulary rollback fixture',description:'Test only',cover:''});
       fixtureId = created.set.id;
-      const word = {id:crypto.randomUUID(),word:'curriculum',meaning:'Chương trình học'};
+      const word = {id:randomUUID(),word:'curriculum',meaning:'Chương trình học'};
       const saved = await request('put','/:id/draft',{revision:0,words:[word]});
       assert.equal(saved.revision,1);
       const read = await request('get','/:id');
@@ -47,7 +48,7 @@ test('dev draft API persists, detects revision conflict and rolls back fixture',
       const libraryRouter = createVocabularyLibraryRouter(db);
       const library = await new Promise((resolve,reject) => libraryRouter.stack.find(layer=>layer.route.path==='/').route.stack[0].handle({}, {set(){return this;},json:resolve},reject));
       assert.equal(library.sets.find(set=>set.id===fixtureId).words[0].word,'curriculum');
-      const personal = (method, path, body, user = users[0]) => new Promise((resolve,reject) => {
+      const personal = (method, path, body, user = admin) => new Promise((resolve,reject) => {
         const route = libraryRouter.stack.find(layer => layer.route.path===path && layer.route.methods[method]).route;
         route.stack.at(-1).handle({appUser:user,params:{id:word.id},body},{json:resolve,set(){return this;}},reject);
       });
@@ -55,7 +56,7 @@ test('dev draft API persists, detects revision conflict and rolls back fixture',
       const readPersonal = async user => (await personal('get','/me/personal',{},user)).records.find(row=>row.id===word.id);
       await change({fav:true}); await change({note:'Ghi chú thử'});
       assert.deepEqual(await readPersonal(),{id:word.id,fav:true,note:'Ghi chú thử'});
-      assert.equal(await readPersonal({id:crypto.randomUUID()}),undefined);
+      assert.equal(await readPersonal({id:randomUUID()}),undefined);
       await change({fav:false});
       assert.equal((await readPersonal()).note,'Ghi chú thử');
       await change({note:''}); assert.equal(await readPersonal(),undefined);

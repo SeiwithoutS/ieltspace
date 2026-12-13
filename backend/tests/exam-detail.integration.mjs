@@ -2,16 +2,15 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import test from 'node:test';
+import { useTestDatabase } from './fixtures/test-database.mjs';
 
-const databaseUrl = process.env.TEST_EXAM_DETAIL_DATABASE_URL;
+const databaseUrl = process.env.TEST_EXAM_DETAIL_DATABASE_URL || process.env.TEST_DATABASE_URL;
 
 test('public exam detail counts only completed attempts for the current and related sets', {
   skip: !databaseUrl,
   timeout: 30_000,
 }, async (t) => {
-  assert.equal(new URL(databaseUrl).hostname, '127.0.0.1', 'Use a local test database');
-  process.env.DATABASE_URL = databaseUrl;
-  process.env.NODE_ENV = 'test';
+  useTestDatabase(databaseUrl);
 
   const { app } = await import('../dist/app.js');
   const { prisma } = await import('../dist/lib/prisma.js');
@@ -36,6 +35,7 @@ test('public exam detail counts only completed attempts for the current and rela
         prisma.exams.deleteMany({ where: { id: { in: examIds } } }),
         prisma.exam_sets.deleteMany({ where: { id: { in: setIds } } }),
         prisma.exam_set_categories.deleteMany({ where: { id: categoryId } }),
+        prisma.users.deleteMany({ where: { id: userId } }),
       ]);
     } finally {
       await prisma.$disconnect();
@@ -44,6 +44,7 @@ test('public exam detail counts only completed attempts for the current and rela
   await once(server, 'listening');
 
   await prisma.$transaction([
+    prisma.users.create({ data: { id: userId, role: 'LEARNER', full_name: 'Exam detail QA', status: 'ACTIVE' } }),
     prisma.exam_set_categories.create({ data: { id: categoryId, name: 'Exam detail regression' } }),
     prisma.exam_sets.createMany({ data: [
       { id: mixedSetId, category_id: categoryId, name: 'MIXED', status: 'PUBLISHED', published_at: publishedAt },
@@ -57,11 +58,11 @@ test('public exam detail counts only completed attempts for the current and rela
       exam_id, skill: 'LISTENING', version_number: 1, status: 'PUBLISHED', duration_minutes: 30, published_at: publishedAt,
     })) }),
     prisma.attempts.createMany({ data: [
-      { exam_id: mixedExams[0], user_id: userId, attempt_type: 'REAL', status: 'COMPLETED', completed_at: publishedAt },
-      { exam_id: mixedExams[0], user_id: userId, attempt_type: 'REAL', status: 'IN_PROGRESS' },
-      { exam_id: mixedExams[1], user_id: userId, attempt_type: 'REAL', status: 'COMPLETED', completed_at: publishedAt },
-      { exam_id: mixedExams[2], user_id: userId, attempt_type: 'REAL', status: 'IN_PROGRESS' },
-      { exam_id: zeroExam, user_id: userId, attempt_type: 'REAL', status: 'IN_PROGRESS' },
+      { exam_id: mixedExams[0], user_id: userId, attempt_type: 'FULL_SKILL', status: 'COMPLETED', completed_at: publishedAt },
+      { exam_id: mixedExams[0], user_id: userId, attempt_type: 'FULL_SKILL', status: 'IN_PROGRESS' },
+      { exam_id: mixedExams[1], user_id: userId, attempt_type: 'FULL_SKILL', status: 'COMPLETED', completed_at: publishedAt },
+      { exam_id: mixedExams[2], user_id: userId, attempt_type: 'FULL_SKILL', status: 'IN_PROGRESS' },
+      { exam_id: zeroExam, user_id: userId, attempt_type: 'FULL_SKILL', status: 'IN_PROGRESS' },
     ] }),
   ]);
 

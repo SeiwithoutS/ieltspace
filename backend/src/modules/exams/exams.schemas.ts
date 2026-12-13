@@ -143,6 +143,9 @@ export const createSkillSchema = z
     }
   );
 
+export const examImageTypes = ['image/jpeg', 'image/png', 'image/webp'];
+export const examAudioTypes = ['audio/mpeg', 'audio/wav', 'audio/x-wav', 'audio/mp4', 'audio/x-m4a'];
+
 export const lrAssetSchema = z.object({
   path: z.string(),
   name: z.string(),

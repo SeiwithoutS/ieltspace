@@ -143,7 +143,7 @@ function SubmitDialogs() {
             </div>
             <div className="[color:var(--attempt-text-706473)]">
               {
-                "Bài viết được lưu với thời hạn 14 ngày. Hoàn thành không tự gửi chấm và không dùng lượt hỗ trợ. Sau khi hoàn thành, bài không sửa được nữa."
+                "Bài viết được lưu với thời hạn 30 ngày. Hoàn thành không tự gửi chấm và không dùng lượt hỗ trợ. Sau khi hoàn thành, bài không sửa được nữa."
               }
             </div>
             <div className="flex flex-wrap [gap:10px] justify-end [margin-top:6px]">

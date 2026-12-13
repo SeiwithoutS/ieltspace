@@ -73,7 +73,9 @@ type SavedJob = Base & { jobId: string; updatedAt: string; transcripts?: Transcr
   previousTranscript?: { result: Result; transcripts?: TranscriptSource[] } };
 export type Job =
   | (Base & { status: 'NOT_REQUESTED'; jobId: null })
-  | (SavedJob & { status: 'QUEUED' | 'PROCESSING' | 'EXPIRED' })
+  | (SavedJob & { status: 'QUEUED' | 'PROCESSING' })
+  | (SavedJob & { status: 'EXPIRED'; retainedScores?: { overallBand: number | null;
+      groups: { sectionNumber: number | null; band: number | null; criteria: Pick<Criterion, 'code' | 'score'>[] }[] } })
   | (SavedJob & { status: 'RETRY_SCHEDULED'; reason: 'QUOTA_LIMIT' | 'TEMPORARY_UNAVAILABLE'; retryAt: string })
   | (SavedJob & { status: 'FAILED'; reason: keyof typeof failureReasons; retryable: boolean })
   | (SavedJob & { status: 'COMPLETED'; result: Result | null })
@@ -138,6 +140,14 @@ function matchesJob(value: unknown, attempt: string): value is Job {
       !sections.every((section, index) => Number.isInteger(section) && section >= 1 && section <= max && (!index || section > sections[index - 1]))) return false;
   if (value.status === 'NOT_REQUESTED') return value.jobId === null;
   if (!isUuid(value.jobId) || !timestamp(value.updatedAt)) return false;
+  if (value.status === 'EXPIRED') {
+    if ('transcripts' in value || 'previousTranscript' in value || 'result' in value) return false;
+    const scores = value.retainedScores;
+    return scores === undefined || (object(scores) && band(scores.overallBand) && Array.isArray(scores.groups)
+      && scores.groups.every(group => object(group) && (group.sectionNumber === null || sections.includes(group.sectionNumber))
+        && band(group.band) && Array.isArray(group.criteria)
+        && group.criteria.every(item => object(item) && key(item.code, criteria) && band(item.score))));
+  }
   const validTranscripts = (rows: unknown) => rows === undefined || (value.mode !== 'WRITING_TEXT' && Array.isArray(rows) &&
     rows.every(row => object(row) && question(row.questionId) && sections.includes(Number(String(row.questionId)[1])) &&
       (row.source === 'GROQ_WHISPER' || row.source === null) &&
@@ -145,7 +155,7 @@ function matchesJob(value: unknown, attempt: string): value is Job {
       (row.text === undefined || ((value.mode === 'SPEAKING_TRANSCRIPT' || value.mode === 'SPEAKING_RETRANSCRIPTION') && row.status === 'FINAL' &&
         typeof row.text === 'string' && !!row.text.trim() && (row.revision === null ||
           (typeof row.revision === 'number' && Number.isSafeInteger(row.revision) && row.revision > 0))))));
-  if (value.previousTranscript !== undefined && (value.mode !== 'SPEAKING_AUDIO' || value.status === 'EXPIRED' ||
+  if (value.previousTranscript !== undefined && (value.mode !== 'SPEAKING_AUDIO' ||
       value.status === 'COMPLETED' || !object(value.previousTranscript) ||
       !validResult(value.previousTranscript.result, sections, 'SPEAKING_TRANSCRIPT') ||
       !validTranscripts(value.previousTranscript.transcripts))) return false;

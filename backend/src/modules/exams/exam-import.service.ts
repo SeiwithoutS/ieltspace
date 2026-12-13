@@ -1,16 +1,18 @@
+import { attachImportAssets, type ImportAssets } from './exam-import-assets.js';
+import { getStorageClient, removeObjects } from '../../integrations/storage/supabase-storage.js';
 import { createHash, randomUUID } from 'node:crypto';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { env } from '../../config.js';
 import { HttpError } from '../../utils/http.js';
 import type { EditorSkill, LrContent } from './exam-content.mapper.js';
 import {
-  assertSkillAssetPath, createRevisionDraftInTx, deleteSkillInTx, getEditorSkillInTx, saveSkillContentInTx,
+  assertSkillAssetPath, collectUsedPaths, createRevisionDraftInTx, deleteSkillInTx, getEditorSkillInTx, saveSkillContentInTx,
 } from './exam-editor.service.js';
 import type { ExamImportInput } from './exam-import.schema.js';
 import { lockExamSet, loadExamSetAdmin } from './exam-sets.service.js';
 import { createSkillInTx } from './exam-skills.service.js';
-import { addTestInTx, deleteTestInTx } from './exam-tests.service.js';
-import type { LrPatch } from './exams.schemas.js';
+import { addTestInTx, deleteTestInTx, nextTestNumber } from './exam-tests.service.js';
+import { examAudioTypes, examImageTypes, type LrPatch } from './exams.schemas.js';
 import type { SlotKey } from './exam-rules.js';
 
 type Tx = Prisma.TransactionClient;
@@ -26,13 +28,15 @@ type Receipt = {
   mode: 'new' | 'revision' | 'overwrite';
   previous: EditorSkill | null;
   undoToken: string;
+  uploaded?: string[];
 };
 
 const transactionOptions = { timeout: 60_000, maxWait: 20_000 };
 
-function requestIdentity(setId: string, input: ExamImportInput) {
+function requestIdentity(setId: string, input: ExamImportInput, examId?: string, files: ImportAssets = []) {
   const hash = createHash('sha256').update(JSON.stringify([
-    setId, input.testNo, input.skill, 'form' in input ? input.form : null, input.content,
+    setId, examId ?? input.testNo, input.skill, 'form' in input ? input.form : null, input.content,
+    ...files.map(({ field, name, hash }) => [field, name, hash]),
   ], (_key, value: unknown) => value && typeof value === 'object' && !Array.isArray(value)
     ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0))
     : value)).digest('hex');
@@ -108,7 +112,9 @@ async function assertImportAssets(tx: Tx, skill: EditorSkill, content: SaveInput
   `;
   const mimeByPath = new Map(stored.map(item => [item.name, item.mime]));
   for (const { path, kind, field } of assets) {
-    if (!mimeByPath.get(path)?.startsWith(`${kind}/`)) {
+    const mime = mimeByPath.get(path)?.split(';')[0].trim().toLowerCase();
+    const allowed = kind === 'image' ? examImageTypes : examAudioTypes;
+    if (!mime || !allowed.includes(mime)) {
       throw new HttpError(400, 'EXAM_IMPORT_ASSET_INVALID', `${field}: không tìm thấy tệp phù hợp trong kho lưu trữ.`, { field });
     }
     try {
@@ -128,45 +134,62 @@ async function importResponse(tx: Tx, requestKey: string, receipt: Receipt, repl
   };
 }
 
-export async function importExam(prisma: PrismaClient, setId: string, input: ExamImportInput, actorId: string) {
-  const { hash, requestKey } = requestIdentity(setId, input);
+export async function importExam(prisma: PrismaClient, setId: string, input: ExamImportInput, actorId: string, files: ImportAssets = []) {
+  const uploaded: string[] = [];
+  let uploadRequestKey: string | undefined;
   return prisma.$transaction(async tx => {
     await lockExamSet(tx, setId);
-    const row = await readReceipt(tx, requestKey);
-    if (row && (row.receipt?.hash !== hash || row.receipt?.setId !== setId)) {
+    const set = await loadExamSetAdmin(tx, setId);
+    const target = set.tests.find(test => test.orderNo === input.testNo);
+    if (input.expectedTest && target?.id !== input.expectedTest.id) {
+      throw new HttpError(409, 'EXAM_IMPORT_TARGET_CHANGED', 'Test đã thay đổi. Tải lại bộ đề và kiểm tra trước khi nhập.');
+    }
+    const nextTest = nextTestNumber(set.tests.map(test => test.orderNo));
+    if (!target && input.testNo !== nextTest) {
+      throw new HttpError(400, 'EXAM_IMPORT_TEST_NUMBER', `Huong_dan · test_no: chỉ có thể tạo Test ${nextTest}.`);
+    }
+    const exam = target ?? await addTestInTx(tx, setId, undefined, actorId);
+    // Số thứ tự có thể chuyển sang Test khác khi xóa. Biên nhận cũ chỉ dùng lại đúng ID.
+    let identity = requestIdentity(setId, input, exam.id, files);
+    let row = target ? await readReceipt(tx, identity.requestKey) : undefined;
+    if (target && !row && !files.length) {
+      const legacy = requestIdentity(setId, input);
+      const previous = await readReceipt(tx, legacy.requestKey);
+      if (previous?.receipt?.examId === exam.id) {
+        identity = legacy;
+        row = previous;
+      }
+    }
+    const { hash, requestKey } = identity;
+    if (row && (row.receipt?.hash !== hash || row.receipt?.setId !== setId || row.receipt.examId !== exam.id)) {
       throw new HttpError(409, 'EXAM_IMPORT_REQUEST_CONFLICT', 'Mã nhập đề đã được dùng cho nội dung khác.');
     }
     if (row?.receipt && row.status === 'COMPLETED') {
       const skill = await tx.exam_skills.findUnique({ where: { id: row.receipt.skillId }, select: { status: true, updated_at: true } });
       if (!skill) throw new HttpError(409, 'EXAM_IMPORT_RESULT_REMOVED', 'Bản nháp của lần nhập này đã bị xóa.');
       const canUndo = skill.status === 'DRAFT' && skill.updated_at.toISOString() === row.receipt.updatedAt;
-      return importResponse(tx, requestKey, row.receipt, true, canUndo ? row.receipt.undoToken : null);
+      return importResponse(tx, requestKey, { ...row.receipt, testName: exam.title }, true, canUndo ? row.receipt.undoToken : null);
     }
 
-    const set = await loadExamSetAdmin(tx, setId);
-    const target = set.tests.find(test => test.orderNo === input.testNo);
-    if (target?.id !== input.expectedTest?.id || target?.updatedAt !== input.expectedTest?.updatedAt) {
+    if (target?.updatedAt !== input.expectedTest?.updatedAt) {
       throw new HttpError(409, 'EXAM_IMPORT_TARGET_CHANGED', 'Test đã thay đổi. Tải lại bộ đề và kiểm tra trước khi nhập.');
-    }
-    const nextTest = Math.max(0, ...set.tests.map(test => test.orderNo)) + 1;
-    if (!target && input.testNo !== nextTest) {
-      throw new HttpError(400, 'EXAM_IMPORT_TEST_NUMBER', `Huong_dan · test_no: chỉ có thể tạo Test ${nextTest}.`);
     }
 
     const form = 'form' in input ? input.form : null;
     const slotKey = (form ? `${input.skill}_${form}` : input.skill) as SlotKey;
     const slot = target?.slots[slotKey];
-    const exam = target ?? await addTestInTx(tx, setId, undefined, actorId);
     const mode = slot?.draftId ? 'overwrite' : slot?.liveId ? 'revision' : 'new';
     const base = slot?.draftId ? await getEditorSkillInTx(tx, slot.draftId)
       : slot?.liveId ? (await createRevisionDraftInTx(tx, slot.liveId, actorId)).skill
       : await getEditorSkillInTx(tx, (await createSkillInTx(tx, exam.id, input.skill, form, actorId)).created.id);
     const content = importContent(input, base);
+    uploadRequestKey = requestKey;
+    await attachImportAssets(base.id, content, files, uploaded);
     await assertImportAssets(tx, base, content);
     // Preserve replaced assets for the existing undo action. Nothing is removed from Storage during import.
     const { updatedSkill } = await saveSkillContentInTx(tx, base.id, content, actorId);
     const receipt: Receipt = {
-      hash, setId, examId: exam.id, skillId: base.id, updatedAt: updatedSkill.updatedAt,
+      hash, setId, examId: exam.id, skillId: base.id, ...(uploaded.length ? { uploaded } : {}), updatedAt: updatedSkill.updatedAt,
       testName: exam.title, createdTest: !target, mode, previous: mode === 'overwrite' ? base : null, undoToken: randomUUID(),
     };
     await tx.$executeRaw`
@@ -177,7 +200,17 @@ export async function importExam(prisma: PrismaClient, setId: string, input: Exa
         status = excluded.status, created_by = excluded.created_by, completed_at = excluded.completed_at, exam_receipt = excluded.exam_receipt
     `;
     return importResponse(tx, requestKey, receipt, false, receipt.undoToken);
-  }, transactionOptions);
+  }, transactionOptions).catch(async error => {
+    if (uploaded.length && uploadRequestKey) {
+      // Khi mất kết nối lúc commit, chỉ dọn khi xác nhận không có biên nhận của lần tải này.
+      const committed = await prisma.$queryRaw<{ found: boolean }[]>`
+        select exists(select 1 from public.import_batches
+          where request_key = ${uploadRequestKey}::uuid and exam_receipt->'uploaded' ?| ${uploaded}::text[]) as found
+      `.catch(() => null);
+      if (committed?.[0]?.found === false) await removeObjects(uploaded);
+    }
+    throw error;
+  });
 }
 
 function restoreLr(saved: LrContent | null, previous: LrContent): LrPatch {
@@ -190,14 +223,44 @@ function restoreLr(saved: LrContent | null, previous: LrContent): LrPatch {
   };
 }
 
+// Chỉ thu hồi sau khi hoàn tác đã commit. Kiểm tra lại tham chiếu trước mỗi lần thử.
+async function cleanupUndoUploads(prisma: PrismaClient, setId: string, paths: string[]) {
+  if (!paths.length) return;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      await prisma.$transaction(async tx => {
+        await lockExamSet(tx, setId);
+        const used = await collectUsedPaths(tx, paths);
+        const orphans = await tx.$queryRaw<{ name: string }[]>`
+          select o.name from storage.objects o
+          where o.bucket_id = ${env.STORAGE_BUCKET_EXAM_ASSETS} and o.name = any(${paths}::text[])
+            and not exists (select 1 from public.import_assets ia where ia.storage_path = o.name)
+            and not exists (select 1 from public.import_batches b where b.status = 'COMPLETED'
+              and position(to_jsonb(o.name)::text in (b.exam_receipt->'previous')::text) > 0)
+        `;
+        const unused = orphans.map(row => row.name).filter(path => !used.has(path));
+        if (!unused.length) return;
+        const { error } = await getStorageClient().storage.from(env.STORAGE_BUCKET_EXAM_ASSETS).remove(unused);
+        if (error) throw error;
+      }, transactionOptions);
+      return;
+    } catch {
+      if (attempt === 1) console.warn('Không kiểm tra được tệp sau hoàn tác nhập đề.');
+    }
+  }
+}
+
 export async function undoExamImport(prisma: PrismaClient, setId: string, requestKey: string, undoToken: string, actorId: string) {
-  return prisma.$transaction(async tx => {
+  let paths: string[] = [];
+  const result = await prisma.$transaction(async tx => {
     await lockExamSet(tx, setId);
     const row = await readReceipt(tx, requestKey);
     const receipt = row?.receipt;
     if (!receipt || receipt.setId !== setId || receipt.undoToken !== undoToken) {
       throw new HttpError(404, 'EXAM_IMPORT_NOT_FOUND', 'Không tìm thấy lần nhập đề.');
     }
+    paths = (receipt.uploaded ?? []).filter(path => path.startsWith('exam-skills/' + receipt.skillId + '/')
+      && /^exam-skills\/[0-9a-f-]+\/(?:audio\/)?[0-9a-f-]+\.[a-z0-9]+$/i.test(path));
     if (row.status === 'CANCELLED') return loadExamSetAdmin(tx, setId);
     const current = await getEditorSkillInTx(tx, receipt.skillId);
     if (current.status !== 'DRAFT' || current.updatedAt !== receipt.updatedAt) {
@@ -226,4 +289,6 @@ export async function undoExamImport(prisma: PrismaClient, setId: string, reques
     await tx.$executeRaw`update public.import_batches set status = 'CANCELLED' where request_key = ${requestKey}::uuid`;
     return loadExamSetAdmin(tx, setId);
   }, transactionOptions);
+  await cleanupUndoUploads(prisma, setId, paths);
+  return result;
 }

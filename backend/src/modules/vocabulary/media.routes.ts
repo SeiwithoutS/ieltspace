@@ -3,7 +3,7 @@ import rateLimit from "express-rate-limit";
 import { z } from "zod";
 import { env } from "../../config.js";
 import { prisma } from "../../lib/prisma.js";
-import { requireAuth, requireFreshAuth, requireRole } from "../../middleware/auth.js";
+import { requireFreshAuth, requireRole } from "../../middleware/auth.js";
 import { asyncHandler, HttpError } from "../../utils/http.js";
 import { isVocabularyImage, pruneVocabularyImages, storeVocabularyImage, vocabularyImageLimit, vocabularyImagePreviews, vocabularyImageTypes } from "./image-assets.js";
 
@@ -106,14 +106,14 @@ export async function lookupImages(word: string) {
 }
 
 export const vocabularyMediaRouter = Router();
-vocabularyMediaRouter.use(requireAuth, requireRole("ADMIN"), rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: "draft-7", legacyHeaders: false }));
+vocabularyMediaRouter.use(requireFreshAuth, requireRole("ADMIN"), rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: "draft-7", legacyHeaders: false }));
 vocabularyMediaRouter.get("/", asyncHandler(async (req, res) => {
   const query = z.object({ word: z.string().trim().min(1).max(100), type: z.enum(["audio", "image"]) }).safeParse(req.query);
   if (!query.success) throw new HttpError(400, "INVALID_QUERY", "Nhập từ cần tìm, tối đa 100 ký tự.");
   const word = query.data.word.toLowerCase();
   res.json(await (query.data.type === "audio" ? lookupAudio(word) : lookupImages(word)));
 }));
-vocabularyMediaRouter.post("/image", requireFreshAuth, requireRole("ADMIN"), asyncHandler(async (req, res) => {
+vocabularyMediaRouter.post("/image", asyncHandler(async (req, res) => {
   const id = z.object({ id: z.string().max(100) }).safeParse(req.body);
   const picture = id.success ? pictures.get(id.data.id) : undefined;
   if (!picture) throw new HttpError(400, "IMAGE_EXPIRED", "Hãy tìm lại ảnh trước khi chọn.");
@@ -150,7 +150,7 @@ const uploadError: ErrorRequestHandler = (error: unknown, _req, _res, next) => {
   next(error);
 };
 
-vocabularyMediaRouter.get("/preview", requireFreshAuth, requireRole("ADMIN"), asyncHandler(async (req, res) => {
+vocabularyMediaRouter.get("/preview", asyncHandler(async (req, res) => {
   const image = z.string().refine(isVocabularyImage).safeParse(req.query.image);
   if (!image.success) throw new HttpError(400, "INVALID_IMAGE", "Mã ảnh không hợp lệ.");
   const url = (await vocabularyImagePreviews(prisma, [image.data])).get(image.data);
@@ -158,7 +158,7 @@ vocabularyMediaRouter.get("/preview", requireFreshAuth, requireRole("ADMIN"), as
   res.set("Cache-Control", "private, no-store").json({ url });
 }));
 
-vocabularyMediaRouter.post("/upload", requireFreshAuth, requireRole("ADMIN"),
+vocabularyMediaRouter.post("/upload",
   raw({ type: vocabularyImageTypes, limit: vocabularyImageLimit }),
   asyncHandler(async (req, res) => {
     const mime = req.headers["content-type"]?.split(";")[0] ?? "";
@@ -169,6 +169,6 @@ vocabularyMediaRouter.post("/upload", requireFreshAuth, requireRole("ADMIN"),
   uploadError,
 );
 
-vocabularyMediaRouter.post("/cleanup", requireFreshAuth, requireRole("ADMIN"), asyncHandler(async (_req, res) => {
+vocabularyMediaRouter.post("/cleanup", asyncHandler(async (_req, res) => {
   res.json(await pruneVocabularyImages(prisma));
 }));

@@ -6,7 +6,7 @@ import { HttpError } from '../../utils/http.js';
 import { readWritingTexts, type WritingTextRecord } from '../attempts/attempts.repository.js';
 import { readWsSections } from '../attempts/attempts.schemas.js';
 import { aiFeedbackModeSchema, aiFeedbackResponseSchema, aiFeedbackResultSchema, speakingTranscriptsSchema,
-  type AiFeedbackResponse, type SpeakingTranscripts } from './ai-feedback-contract.js';
+  isTranscriptScore, type AiFeedbackResponse, type SpeakingTranscripts } from './ai-feedback-contract.js';
 import { claimGradingCredit } from './grading-credits.js';
 import { assembleWritingTasks, type DownloadWritingImage, type WritingExamSection } from './writing-feedback-input.js';
 
@@ -23,6 +23,24 @@ type Job = { id: string; skillAttemptId: string; examSkillId: string; rubricRule
   status: Submitted['status']; details: Record<string, unknown>; updatedAt: Date; revision: number; leaseUntil: Date | null;
   previousTranscript: unknown; transcriptRows: unknown };
 type Client = Pick<typeof prisma, '$queryRaw' | '$executeRaw'>;
+
+// Giữ số điểm khi xóa nội dung, kể cả bài lẻ và bản chép lời của lần chấm cũ.
+export const retainedBandOnExpiry = Prisma.sql`COALESCE((
+  SELECT jsonb_build_object('at', j.updated_at, 'overallBand', result->'overallBand',
+    'groups', COALESCE((SELECT jsonb_agg(jsonb_build_object(
+      'sectionNumber', g->'sectionNumber', 'band', g->'band',
+      'criteria', COALESCE((SELECT jsonb_agg(jsonb_build_object('code', c->'code', 'score', c->'score'))
+        FROM jsonb_array_elements(g->'criteria') c), '[]'::jsonb)))
+      FROM jsonb_array_elements(result->'groups') g), '[]'::jsonb))
+  FROM (VALUES
+    (1, CASE WHEN j.status IN ('COMPLETED','INSUFFICIENT_EVIDENCE') THEN j.details->'result' END),
+    (2, j.previous_transcript->'result')
+  ) AS candidates(priority, result)
+  WHERE jsonb_typeof(result->'overallBand')='number'
+    OR jsonb_path_exists(result, '$.groups[*].band ? (@.type() == "number")')
+    OR jsonb_path_exists(result, '$.groups[*].criteria[*].score ? (@.type() == "number")')
+  ORDER BY priority LIMIT 1
+), j.retained_band)`;
 
 const jobColumns = Prisma.sql`id, skill_attempt_id AS "skillAttemptId", exam_skill_id AS "examSkillId", rubric_rule_id AS "rubricRuleId",
   mode, sections, status, details, updated_at AS "updatedAt", revision, lease_until AS "leaseUntil",
@@ -150,7 +168,7 @@ export async function readSpeakingFeedbackForTeacher(client: Client, attemptId: 
       ...(group.questionComments ? { questionComments: group.questionComments.filter(item => recordingIds.has(item.questionId)) } : {}),
       criteria: group.criteria.map(item => ({
         ...item, evidence: item.evidence.filter(entry => entry.kind === 'TRANSCRIPT_QUOTE' && recordingIds.has(entry.questionId)),
-      })).filter(item => item.code === 'LEXICAL_RESOURCE' || item.code === 'GRAMMATICAL_RANGE_ACCURACY' ||
+      })).filter(item => isTranscriptScore(item.code) ||
         (item.code === 'FLUENCY_COHERENCE' && !parsed.data.speaking && item.evidence.length)),
     })),
   } : null;
@@ -158,7 +176,7 @@ export async function readSpeakingFeedbackForTeacher(client: Client, attemptId: 
   const aiFeedback = result && source ? {
     mode: 'SPEAKING_TRANSCRIPT', updatedAt: source.updatedAt.toISOString(), overallBand: null, summary: result.summary, combined: false,
     groups: result.groups.map(group => ({ sectionNumber: group.sectionNumber, band: null,
-      criteria: group.criteria.filter(item => item.code !== 'FLUENCY_COHERENCE').map(({ code, score, comment }) => ({ code, score, comment })) })),
+      criteria: group.criteria.filter(item => isTranscriptScore(item.code)).map(({ code, score, comment }) => ({ code, score, comment })) })),
   } : null;
   return { aiFeedback, speakingReference: result || transcripts.length ? { result, transcripts } : undefined };
 }
@@ -191,7 +209,13 @@ export function createAiFeedbackService(db: typeof prisma = prisma, clock = () =
         const available = contentAvailable(attempt, clock());
         if (job) {
           if (job.examSkillId !== attempt.examSkillId) throw missing();
-          return available ? response(job) : response(job, { status: 'EXPIRED' });
+          if (available && job.status !== 'EXPIRED') return response(job);
+          if (attempt.status !== 'COMPLETED') return response(job, { status: 'EXPIRED' });
+          // Trước và sau khi worker dọn, chủ bài chỉ nhận các trường điểm đã lọc.
+          const [row] = await tx.$queryRaw<{ scores: unknown }[]>`
+            SELECT (${retainedBandOnExpiry}) - 'at' AS scores FROM public.ai_feedback_jobs j
+            WHERE j.id=${job.id}::uuid AND j.skill_attempt_id=${attempt.id}::uuid`;
+          return response(job, { status: 'EXPIRED', ...(row?.scores ? { retainedScores: row.scores } : {}) });
         }
         if (attempt.status !== 'COMPLETED') throw new HttpError(409, 'ATTEMPT_NOT_COMPLETED', 'Hãy hoàn thành và lưu bài trước khi gửi chấm AI.');
         if (!available) throw expired();
@@ -334,7 +358,8 @@ export function createAiFeedbackService(db: typeof prisma = prisma, clock = () =
         }
         const { schemaVersion, skillAttemptId, mode, scope, jobId: id, updatedAt, status, ...details } = next;
         const [saved] = await tx.$queryRaw<Job[]>`
-          UPDATE public.ai_feedback_jobs SET status=${status}, details=${JSON.stringify(details)}::jsonb,
+          UPDATE public.ai_feedback_jobs AS j SET status=${status}, details=${JSON.stringify(details)}::jsonb,
+            ${status === 'EXPIRED' ? Prisma.sql`retained_band=${retainedBandOnExpiry},` : Prisma.empty}
             previous_transcript=CASE WHEN ${status} IN ('COMPLETED','EXPIRED') THEN NULL ELSE previous_transcript END,
             transcript_rows=CASE WHEN ${status} IN ('COMPLETED','INSUFFICIENT_EVIDENCE','EXPIRED') THEN NULL ELSE transcript_rows END,
             updated_at=${now}::timestamptz, revision=revision+1, lease_until=NULL

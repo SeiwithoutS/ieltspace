@@ -1,20 +1,20 @@
-import test from 'node:test';
 import assert from 'node:assert/strict';
-import { prisma } from '../dist/lib/prisma.js';
-import { createExamSet } from '../dist/modules/exams/exam-sets.service.js';
-import { addTest } from '../dist/modules/exams/exam-tests.service.js';
-import {
-  createSkill,
-  publishSkill,
-  hideSkill,
-} from '../dist/modules/exams/exam-skills.service.js';
-import {
-  saveSkillContent,
-  createRevisionDraft,
-} from '../dist/modules/exams/exam-editor.service.js';
-import { getSkillHistory } from '../dist/modules/exams/exam-history.service.js';
+import { examTest } from './fixtures/test-database.mjs';
 
-test('Exam History (CT-08 / D1): slot with v1 ARCHIVED, v2 HIDDEN, v3 DRAFT', async () => {
+examTest('Exam History (CT-08 / D1): slot with v1 ARCHIVED, v2 HIDDEN, v3 DRAFT', async (prisma, actorId) => {
+  const { createExamSet } = await import('../dist/modules/exams/exam-sets.service.js');
+  const { addTest } = await import('../dist/modules/exams/exam-tests.service.js');
+  const {
+    createSkill,
+    publishSkill,
+    hideSkill,
+  } = await import('../dist/modules/exams/exam-skills.service.js');
+  const {
+    saveSkillContent,
+    createRevisionDraft,
+  } = await import('../dist/modules/exams/exam-editor.service.js');
+  const { getSkillHistory } = await import('../dist/modules/exams/exam-history.service.js');
+
   // Ensure grading rule exists for WRITING FULL_SKILL
   await prisma.$executeRaw`
     insert into public.grading_rules(name, skill, assessment_scope, version)
@@ -24,10 +24,6 @@ test('Exam History (CT-08 / D1): slot with v1 ARCHIVED, v2 HIDDEN, v3 DRAFT', as
     )
   `;
 
-  // Get admin user for actorId
-  const adminUser = await prisma.users.findFirst();
-  const actorId = adminUser ? adminUser.id : null;
-
   // 1. Create set and test
   const set = await createExamSet(
     {
@@ -36,7 +32,7 @@ test('Exam History (CT-08 / D1): slot with v1 ARCHIVED, v2 HIDDEN, v3 DRAFT', as
     },
     actorId
   );
-  const withTest = await addTest(set.id, actorId);
+  const withTest = await addTest(set.id, undefined, actorId);
   const examId = withTest.tests[0].id;
 
   // 2. Create v1 (DRAFT)
@@ -159,19 +155,4 @@ test('Exam History (CT-08 / D1): slot with v1 ARCHIVED, v2 HIDDEN, v3 DRAFT', as
     summaries.some((s) => s.includes('Tạo phiên bản 3 từ phiên bản 2 để chỉnh sửa')),
     'Should contain draft creation of v3 from v2'
   );
-
-  console.log('✔ All history assertions passed!');
-
-  // Cleanup: delete test exam set and skills
-  await prisma.exam_sections.deleteMany({
-    where: { exam_skill_id: { in: [v1Id, v2Id, v3Id] } },
-  });
-  await prisma.exam_skills.deleteMany({
-    where: { id: { in: [v1Id, v2Id, v3Id] } },
-  });
-  await prisma.exams.deleteMany({ where: { id: examId } });
-  await prisma.exam_sets.deleteMany({ where: { id: set.id } });
-  await prisma.audit_logs.deleteMany({
-    where: { entity_id: { in: [v1Id, v2Id, v3Id, examId, set.id] } },
-  });
 });

@@ -23,19 +23,21 @@ export function overallBand(averages: Partial<Record<LearnerSkill, number>>): nu
   return roundHalf(values.reduce((a, b) => a + b, 0) / values.length);
 }
 
-// Chênh lệch giữa hai bài Thi thật gần nhất; ẩn (null) khi thiếu hoặc bằng nhau.
-export function bandDelta(latest: number, previous: number | null | undefined): { text: string; tone: 'up' | 'down' } | null {
-  if (previous === null || previous === undefined || previous === latest) return null;
-  const diff = latest - previous;
+// So sánh theo một chữ số thập phân như band hiển thị.
+const shownBand = (value: number) => Math.round(value * 10) / 10;
+
+export function bandDelta(average: number, goal: number | null | undefined): { text: string; tone: 'up' | 'down' } | null {
+  if (goal == null || goal <= 0) return null;
+  const diff = shownBand(average) - shownBand(goal);
+  if (diff === 0) return null;
   const text = `${diff > 0 ? '+' : '−'}${decimal1.format(Math.abs(diff))}`;
   return { text, tone: diff > 0 ? 'up' : 'down' };
 }
 
 export function bandStatus(value: number, goal: number | null | undefined): { met: boolean; missing: number; percent: number; text: string } {
   if (goal === null || goal === undefined || goal <= 0) return { met: false, missing: 0, percent: 0, text: 'Chưa đặt mục tiêu' };
-  // So sánh trên giá trị đã làm tròn 1 chữ số, đúng với số hiển thị.
-  const shown = Math.round(value * 10) / 10;
-  const target = Math.round(goal * 10) / 10;
+  const shown = shownBand(value);
+  const target = shownBand(goal);
   if (shown >= target) return { met: true, missing: 0, percent: 100, text: 'Đã đạt mục tiêu' };
   const missing = Math.round((target - shown) * 10) / 10;
   const percent = Math.min(99, Math.round((shown / target) * 100));

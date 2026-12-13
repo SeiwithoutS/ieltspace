@@ -32,6 +32,8 @@ test('L/R sessions save, resume, resolve concurrent edits and count completion o
       CREATE TABLE public.questions (id uuid PRIMARY KEY);
       CREATE TABLE public.band_scales (id uuid PRIMARY KEY);
       CREATE TABLE public.grading_rules (id uuid PRIMARY KEY);
+      CREATE TABLE public.ai_feedback_jobs (skill_attempt_id uuid, exam_skill_id uuid, status text,
+        mode text, details jsonb, retained_band jsonb, updated_at timestamptz);
       CREATE TABLE public.learning_activities (user_id uuid, activity_type text, activity_date date, completed_at timestamptz);
       CREATE TABLE public.flashcard_sessions (id uuid, user_id uuid, completed_at timestamptz);
       CREATE TABLE public.flashcard_session_items
@@ -51,14 +53,13 @@ test('L/R sessions save, resume, resolve concurrent edits and count completion o
     const other = randomUUID();
     const setId = randomUUID();
     const examId = randomUUID();
-    const bandId = randomUUID();
     const sectionRows = [
       [1, 1, 1, ['one']],
       [2, 6, 6, ['six']],
       [3, 14, 15, ['A', 'B']],
     ];
     const makeSkill = (skill, form) => ({
-      id: randomUUID(), exam_id: examId, skill, form, status: 'PUBLISHED', band_scale_id: bandId,
+      id: randomUUID(), exam_id: examId, skill, form, status: 'PUBLISHED', band_scale_id: randomUUID(),
       exam: { title: 'Test 1', exam_set: { name: 'Fixture' } },
       sections: sectionRows.map(([order_no, number_from, number_to, accepted_answers]) => ({
         id: randomUUID(), order_no, title: 'Section ' + order_no, transcript: [],
@@ -76,8 +77,9 @@ test('L/R sessions save, resume, resolve concurrent edits and count completion o
     await engine.query('INSERT INTO public.users VALUES ($1),($2)', [learner, other]);
     await engine.query("INSERT INTO public.exam_sets VALUES ($1,'Fixture')", [setId]);
     await engine.query("INSERT INTO public.exams VALUES ($1,$2,'Test 1')", [examId, setId]);
-    await engine.query('INSERT INTO public.band_scales VALUES ($1)', [bandId]);
+    const sampleBands = new Map([[academic.band_scale_id, 6.5], [general.band_scale_id, 5.5], [listening.band_scale_id, 4]]);
     for (const skill of skills) {
+      await engine.query('INSERT INTO public.band_scales VALUES ($1)', [skill.band_scale_id]);
       await engine.query('INSERT INTO public.exam_skills VALUES ($1,$2,$3,$4)', [skill.id, examId, skill.skill, skill.form]);
       for (const section of skill.sections) {
         await engine.query('INSERT INTO public.exam_sections VALUES ($1,$2)', [section.id, skill.id]);
@@ -100,7 +102,7 @@ test('L/R sessions save, resume, resolve concurrent edits and count completion o
           },
         },
         band_scales: {
-          findUnique: () => ({ id: bandId, conversion_rules: { rows: [{ min: 1, max: 1, band: 4 }] } }),
+          findUnique: ({ where: { id } }) => ({ id, conversion_rules: { rows: [{ min: 1, max: 1, band: sampleBands.get(id) }] } }),
         },
       };
     }
@@ -185,6 +187,23 @@ test('L/R sessions save, resume, resolve concurrent edits and count completion o
     assert.equal(current.todayGoalSessions, Number(timedDay === current.today));
     assert.equal((await readLearnerDashboard(db, other, 7)).practice, 0);
     assert.deepEqual(await readInProgressAttempts(db, learner), []);
+
+    // Cùng số câu đúng, hai phiên bản Reading phải dùng đúng bảng quy đổi đã gắn.
+    general.status = 'PUBLISHED';
+    fakeTime = new Date(now);
+    for (const skill of [academic, general]) {
+      const { session } = await sessions.start(other, {
+        ...input, clientAttemptId: randomUUID(), examSkillId: skill.id, mode: 'REAL', sections: [],
+      });
+      await sessions.save(other, session.id, { 1: { previous: '', value: 'One' } });
+      await sessions.complete(other, session.id);
+      const report = await readLrResult(db, other, session.id);
+      assert.equal(report.correct, 1);
+      assert.equal(report.total, 4);
+      assert.equal(report.band, sampleBands.get(skill.band_scale_id));
+      const saved = await engine.query('SELECT band_scale_id FROM public.skill_attempts WHERE id=$1', [session.id]);
+      assert.equal(saved.rows[0].band_scale_id, skill.band_scale_id);
+    }
   } finally {
     await engine.close();
   }

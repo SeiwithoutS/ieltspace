@@ -327,7 +327,7 @@ test('Practice: ghi lại cùng dung lượng, mất PUT rồi thử lại vẫn
   assert.equal(ctx.repo.s.recs.length, 1);
 });
 
-test('hoàn thành: hạn 14 ngày, thời gian do máy chủ tính, idempotent', async () => {
+test('hoàn thành: hạn 30 ngày, thời gian do máy chủ tính, idempotent', async () => {
   const ctx = setup();
   const { body } = await create(ctx.service);
   advance(ctx, 7 * MIN);
@@ -335,7 +335,7 @@ test('hoàn thành: hạn 14 ngày, thời gian do máy chủ tính, idempotent'
   assert.equal(done.status, 'COMPLETED');
   assert.equal(done.durationSeconds, 420);
   assert.equal(done.completedAt, ctx.clock.now.toISOString());
-  assert.equal(done.contentExpiresAt, new Date(ctx.clock.now.getTime() + 14 * DAY).toISOString());
+  assert.equal(done.contentExpiresAt, new Date(ctx.clock.now.getTime() + 30 * DAY).toISOString());
   advance(ctx, 3 * DAY);
   assert.deepEqual(await ctx.service.completeAttempt(U1, body.id, { elapsedSeconds: 9999 }), done);
   const view = await ctx.service.getAttempt(U1, body.id);
@@ -391,18 +391,18 @@ test('sau hoàn thành: Practice cũng chỉ tải nốt hàng PENDING, không g
   assert.equal(ctx.storage.st.uploadCalls.at(-1).upsert, false);
 });
 
-test('tải về: URL ký ngắn hạn trong hạn; đủ 14 ngày trả 410; mở không đổi hạn', async () => {
+test('tải về: URL ký ngắn hạn trong hạn; đủ 30 ngày trả 410; mở không đổi hạn', async () => {
   const ctx = setup();
   const { body } = await create(ctx.service);
   await upload(ctx, body.id);
   const done = await ctx.service.completeAttempt(U1, body.id, { elapsedSeconds: 10 });
   const t0 = ctx.clock.now;
-  ctx.clock.now = new Date(t0.getTime() + 13 * DAY);
+  ctx.clock.now = new Date(t0.getTime() + 14 * DAY);
   const out = await ctx.service.getRecordingUrl(U1, body.id, 'p1q1');
   assert.match(out.url, /ttl=300$/);
   assert.equal(out.expiresAt, new Date(ctx.clock.now.getTime() + 300_000).toISOString());
   assert.equal((await ctx.service.getAttempt(U1, body.id)).contentExpiresAt, done.contentExpiresAt);
-  ctx.clock.now = new Date(t0.getTime() + 14 * DAY);
+  ctx.clock.now = new Date(t0.getTime() + 30 * DAY);
   assert.equal(await code(ctx.service.getRecordingUrl(U1, body.id, 'p1q1')), '410:CONTENT_EXPIRED');
 });
 
@@ -448,7 +448,7 @@ test('dọn dẹp: xóa lượt hết hạn, bỏ qua lượt còn hạn hoặc 
   };
   const old = await mk('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', false);
   const held = await mk('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', true);
-  advance(ctx, 13 * DAY);
+  advance(ctx, 29 * DAY);
   const fresh = await mk('cccccccc-cccc-4ccc-8ccc-cccccccccccc', false);
   advance(ctx, 2 * DAY);
   const run = () => cleanupAttemptContent({ repo: ctx.repo, storage: ctx.storage, clock: () => ctx.clock.now });
@@ -577,7 +577,7 @@ test('Writing: quyền sở hữu, không lẫn với Speaking', async () => {
   assert.equal(await code(ctx.service.putWritingText(U1, w.id, 'task9', { text: 'x' })), '404:TASK_NOT_FOUND');
 });
 
-test('Writing: quá hạn + ân hạn thì 409; hoàn thành ghi hạn 14 ngày, sau đó không sửa; không tự gửi chấm', async () => {
+test('Writing: quá hạn + ân hạn thì 409; hoàn thành ghi hạn 30 ngày, sau đó không sửa; không tự gửi chấm', async () => {
   const ctx = setup();
   const { body } = await wcreate(ctx.service);
   advance(ctx, 60 * MIN + 100_000);
@@ -586,7 +586,7 @@ test('Writing: quá hạn + ân hạn thì 409; hoàn thành ghi hạn 14 ngày,
   assert.equal(await code(ctx.service.putWritingText(U1, body.id, 'task1', { text: 'late' })), '409:ATTEMPT_TIME_EXPIRED');
   const done = await ctx.service.completeAttempt(U1, body.id, { elapsedSeconds: 1, reason: 'TIME_UP' });
   assert.equal(done.durationSeconds, 3600);
-  assert.equal(done.contentExpiresAt, new Date(ctx.clock.now.getTime() + 14 * DAY).toISOString());
+  assert.equal(done.contentExpiresAt, new Date(ctx.clock.now.getTime() + 30 * DAY).toISOString());
   assert.equal(await code(ctx.service.putWritingText(U1, body.id, 'task1', { text: 'after' })), '409:ATTEMPT_NOT_ACTIVE');
   assert.equal((await ctx.service.getWritingText(U1, body.id, 'task1')).text, 'still ok in grace');
   assert.equal(ctx.repo.s.gradingFor.size, 0);
@@ -603,7 +603,7 @@ test('Writing: đọc văn bản hết hạn 410 CONTENT_EXPIRED; dọn dẹp x�
   };
   const old = await mk('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', false);
   const held = await mk('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', true);
-  advance(ctx, 13 * DAY);
+  advance(ctx, 29 * DAY);
   assert.equal((await ctx.service.getWritingText(U1, old, 'task1')).text, 'bài viết');
   advance(ctx, DAY);
   assert.equal(await code(ctx.service.getWritingText(U1, old, 'task1')), '410:CONTENT_EXPIRED');

@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { invalidSpeakingFeedback, SPEAKING_FEEDBACK_PROMPT_VERSION, type SpeakingFeedbackReviewer,
   type SpeakingReviewInput } from '../../integrations/ai/speaking-feedback.js';
 import { HttpError } from '../../utils/http.js';
-import type { AiFeedbackCriterion, SpeakingTranscripts } from '../grading/ai-feedback-contract.js';
+import { hasTranscriptScores, type AiFeedbackCriterion, type SpeakingTranscripts } from '../grading/ai-feedback-contract.js';
 import type { createAttemptsService } from './attempts.service.js';
 import { matchesSavedSpeakingRecording, type createSavedSpeakingTranscriber } from './speaking-transcript.service.js';
 
@@ -133,7 +133,7 @@ export async function assessSpeakingTranscript(prepared: Awaited<ReturnType<Retu
   if (!answers.length) return { status: 'INSUFFICIENT_EVIDENCE' as const, group: null, versions: null };
   const review = await reviewSpeakingTranscript(reviewer, { part: base.scope.sections[0], allowScores: !base.warnings.length, answers }, base.warnings[0]);
   await recheck();
-  return { status: review.criteria[1].score !== null && review.criteria[2].score !== null ? 'COMPLETED' as const : 'INSUFFICIENT_EVIDENCE' as const,
+  return { status: hasTranscriptScores(review.criteria) ? 'COMPLETED' as const : 'INSUFFICIENT_EVIDENCE' as const,
     group: { sectionNumber: base.scope.sections[0], band: null, ...review },
     versions: { promptVersion: SPEAKING_FEEDBACK_PROMPT_VERSION, provider: 'GEMINI', model: reviewer.model } };
 }

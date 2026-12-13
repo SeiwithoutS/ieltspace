@@ -284,8 +284,8 @@ export default function PracticeWsPage({ skill }: { skill: "WRITING" | "SPEAKING
               </span>
               <span>
                 {isW
-                  ? "Bài luyện được lưu 14 ngày như bài thi. Bạn làm riêng từng Task, làm xong có thể gửi yêu cầu chấm và nhận điểm cho đúng Task 1 hoặc Task 2 đó."
-                  : "Bài luyện được lưu 14 ngày như bài thi. Bạn làm riêng từng Part, làm xong có thể gửi yêu cầu chấm và nhận điểm cho đúng Part 1, 2 hoặc 3 đó. Speaking khi luyện được ghi âm lại trước khi hoàn thành."}
+                  ? "Bài luyện được lưu 30 ngày như bài thi. Bạn làm riêng từng Task, làm xong có thể gửi yêu cầu chấm và nhận điểm cho đúng Task 1 hoặc Task 2 đó."
+                  : "Bài luyện được lưu 30 ngày như bài thi. Bạn làm riêng từng Part, làm xong có thể gửi yêu cầu chấm và nhận điểm cho đúng Part 1, 2 hoặc 3 đó. Speaking khi luyện được ghi âm lại trước khi hoàn thành."}
               </span>
             </div>
             <div

@@ -1,33 +1,8 @@
-import test from 'node:test';
 import assert from 'node:assert/strict';
+import { examTest } from './fixtures/test-database.mjs';
 
-const { prisma } = await import('../dist/lib/prisma.js');
-const {
-  findOrCreateCategory,
-  listCategories,
-} = await import('../dist/modules/exams/categories.service.js');
-const {
-  createExamSet,
-  getExamSet,
-  patchExamSet,
-  publishExamSet,
-  hideExamSet,
-  deleteExamSet,
-} = await import('../dist/modules/exams/exam-sets.service.js');
-const {
-  addTest,
-  deleteTest,
-} = await import('../dist/modules/exams/exam-tests.service.js');
-const {
-  createSkill,
-  hideSkill,
-  showSkill,
-  publishSkill,
-} = await import('../dist/modules/exams/exam-skills.service.js');
-
-const ADMIN_ID = 'f8c7ad11-e1f5-411b-b962-13717ef31913';
-
-test('1. Categories: list and findOrCreate with trim & duplicate handling (QB-03)', async () => {
+examTest('1. Categories: list and findOrCreate with trim & duplicate handling (QB-03)', async (prisma, ADMIN_ID) => {
+  const { findOrCreateCategory, listCategories } = await import('../dist/modules/exams/categories.service.js');
   const cat1 = await findOrCreateCategory('  IELTS Trend Test  ', ADMIN_ID);
   assert.ok(cat1.id);
   assert.equal(cat1.name, 'IELTS Trend Test');
@@ -42,7 +17,8 @@ test('1. Categories: list and findOrCreate with trim & duplicate handling (QB-03
   assert.ok(found);
 });
 
-test('2. Exam Sets: create, duplicate name, lock, audit (QB-01, QB-02)', async () => {
+examTest('2. Exam Sets: create, duplicate name, lock, audit (QB-01, QB-02)', async (prisma, ADMIN_ID) => {
+  const { createExamSet, deleteExamSet } = await import('../dist/modules/exams/exam-sets.service.js');
   const testSetName = `Test Set Automated ${Date.now()}`;
 
   const set = await createExamSet(
@@ -82,7 +58,10 @@ test('2. Exam Sets: create, duplicate name, lock, audit (QB-01, QB-02)', async (
   await deleteExamSet(set.id, ADMIN_ID);
 });
 
-test('3. Test lifecycle: addTest, slots, createSkill, publish conditions (QB-04, QB-07, QB-08, QB-09)', async () => {
+examTest('3. Test lifecycle: addTest, slots, createSkill, publish conditions (QB-04, QB-07, QB-08, QB-09)', async (prisma, ADMIN_ID) => {
+  const { createExamSet, publishExamSet, hideExamSet, deleteExamSet } = await import('../dist/modules/exams/exam-sets.service.js');
+  const { addTest, deleteTest } = await import('../dist/modules/exams/exam-tests.service.js');
+  const { createSkill, publishSkill, hideSkill, showSkill } = await import('../dist/modules/exams/exam-skills.service.js');
   // Đăng Reading cần thang band: DB trống thì tự tạo, DB đã có thì giữ nguyên.
   await prisma.$executeRaw`
     insert into public.band_scales(name, skill, form, version, conversion_rules)
@@ -100,7 +79,7 @@ test('3. Test lifecycle: addTest, slots, createSkill, publish conditions (QB-04,
     ADMIN_ID
   );
 
-  try {
+  {
     // Cannot publish empty set (QB-04)
     await assert.rejects(
       async () => {
@@ -165,40 +144,21 @@ test('3. Test lifecycle: addTest, slots, createSkill, publish conditions (QB-04,
       }
     );
 
-    // Populate minimal section & question for the draft skill to make it publishable
-    const section = await prisma.exam_sections.create({
-      data: {
-        exam_skill_id: raSlot.draftId,
-        title: 'Passage 1 Climate Change',
-        section_type: 'PASSAGE',
-        order_no: 1,
-      },
-    });
-
-    const group = await prisma.question_groups.create({
-      data: {
-        section_id: section.id,
-        question_type: 'MULTIPLE_CHOICE',
-        order_no: 1,
-      },
-    });
-
-    const question = await prisma.questions.create({
-      data: {
-        question_group_id: group.id,
-        content: { text: 'What is the main cause?' },
-        question_type: 'MULTIPLE_CHOICE',
-        order_no: 1,
-      },
-    });
-
-    await prisma.question_answers.create({
-      data: {
-        question_id: question.id,
-        accepted_answers: ['A'],
-        matching_rule: { mode: 'EXACT' },
-      },
-    });
+    for (const [index, count] of [13, 13, 14].entries()) {
+      const start = index * 13 + 1;
+      await prisma.exam_sections.create({ data: {
+        exam_skill_id: raSlot.draftId, title: 'Passage ' + (index + 1), section_type: 'PASSAGE', order_no: index + 1,
+        content: { paragraphs: [{ label: 'A', text: 'The river flows through the city.' }] },
+        groups: { create: {
+          question_type: 'SHORT_ANSWER', order_no: 1, question_from: start, question_to: start + count - 1,
+          questions: { create: Array.from({ length: count }, (_, i) => ({
+            question_type: 'SHORT_ANSWER', order_no: i + 1, number_from: start + i, number_to: start + i,
+            content: { text: 'What flows through the city?' },
+            answer: { create: { accepted_answers: ['river'], matching_rule: { kind: 'TEXT' } } },
+          })) },
+        } },
+      } });
+    }
 
     // Publish skill (QB-11)
     const setAfterPublishSkill = await publishSkill(raSlot.draftId, ADMIN_ID);
@@ -249,33 +209,52 @@ test('3. Test lifecycle: addTest, slots, createSkill, publish conditions (QB-04,
     // Hide set (QB-05)
     const setHidden = await hideExamSet(set.id, ADMIN_ID);
     assert.equal(setHidden.status, 'HIDDEN');
-  } finally {
-    // Teardown: delete the test tree manually to leave the DB clean
-    await prisma.$transaction(async (tx) => {
-      const exams = await tx.exams.findMany({ where: { exam_set_id: set.id } });
-      const examIds = exams.map((e) => e.id);
-      if (examIds.length > 0) {
-        await tx.question_answers.deleteMany({
-          where: { question: { group: { section: { exam_skill: { exam_id: { in: examIds } } } } } },
-        });
-        await tx.questions.deleteMany({
-          where: { group: { section: { exam_skill: { exam_id: { in: examIds } } } } },
-        });
-        await tx.question_groups.deleteMany({
-          where: { section: { exam_skill: { exam_id: { in: examIds } } } },
-        });
-        await tx.exam_sections.deleteMany({
-          where: { exam_skill: { exam_id: { in: examIds } } },
-        });
-        await tx.exam_skills.deleteMany({
-          where: { exam_id: { in: examIds } },
-        });
-        await tx.exams.deleteMany({
-          where: { id: { in: examIds } },
-        });
-      }
-      await tx.exam_sets.delete({ where: { id: set.id } });
-    });
   }
 });
 
+examTest('QB-08: xóa đang chờ khóa phải kiểm tra lại Test vừa công khai', async (prisma, adminId) => {
+  const { PrismaClient } = await import('@prisma/client');
+  const { createExamSet, lockExamSetForSkill } = await import('../dist/modules/exams/exam-sets.service.js');
+  const { addTest, deleteTest } = await import('../dist/modules/exams/exam-tests.service.js');
+  const { createSkill } = await import('../dist/modules/exams/exam-skills.service.js');
+  const set = await createExamSet({ name: 'Concurrent ' + adminId, newCategoryName: 'Race QA' }, adminId);
+  const exam = (await addTest(set.id, undefined, adminId)).tests[0];
+  const draft = (await createSkill(exam.id, 'SPEAKING', null, adminId)).tests[0].slots.SPEAKING.draftId;
+  const publisher = new PrismaClient({ datasourceUrl: process.env.DATABASE_URL });
+  let deletion;
+  try {
+    await publisher.$transaction(async tx => {
+      await lockExamSetForSkill(tx, draft);
+      await tx.exam_skills.update({ where: { id: draft }, data: { status: 'PUBLISHED', published_at: new Date() } });
+      deletion = deleteTest(exam.id, adminId).then(() => null, error => error);
+      for (let i = 0; i < 100; i++) {
+        const [row] = await tx.$queryRaw`SELECT EXISTS (
+          SELECT FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))
+        ) AS waiting`;
+        if (row.waiting) return;
+        await new Promise(resolve => setTimeout(resolve, 20));
+      }
+      assert.fail('Giao dịch xóa chưa đợi khóa của bộ đề');
+    });
+    const error = await deletion;
+    assert.equal(error?.code, 'EXAM_NOT_DELETABLE');
+    assert.equal(error.status, 409);
+    assert.equal((await prisma.exam_skills.findUniqueOrThrow({ where: { id: draft } })).status, 'PUBLISHED');
+    assert.equal(await prisma.audit_logs.count({ where: { entity_id: exam.id, action: 'EXAM_DELETE' } }), 0);
+    const empty = (await addTest(set.id, undefined, adminId)).tests[1];
+    const learnerId = crypto.randomUUID();
+    await prisma.users.create({ data: { id: learnerId, role: 'LEARNER', status: 'ACTIVE', full_name: 'Learner QA' } });
+    try {
+      await prisma.attempts.create({ data: { exam_id: empty.id, user_id: learnerId, attempt_type: 'FULL_SKILL' } });
+      await assert.rejects(deleteTest(empty.id, adminId), { code: 'EXAM_NOT_DELETABLE' });
+      assert.equal(await prisma.attempts.count({ where: { exam_id: empty.id } }), 1);
+    } finally {
+      await prisma.attempts.deleteMany({ where: { user_id: learnerId } });
+      await prisma.users.delete({ where: { id: learnerId } });
+    }
+    assert.equal((await deleteTest(empty.id, adminId)).tests.length, 1);
+  } finally {
+    await deletion;
+    await publisher.$disconnect();
+  }
+});

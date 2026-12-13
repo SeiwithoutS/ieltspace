@@ -114,6 +114,13 @@ export async function deleteExamTree(
   });
 }
 
+export function nextTestNumber(numbers: number[]) {
+  const used = new Set(numbers);
+  let next = 1;
+  while (used.has(next)) next++;
+  return next;
+}
+
 export async function addTestInTx(
   tx: Prisma.TransactionClient,
   examSetId: string,
@@ -122,10 +129,8 @@ export async function addTestInTx(
 ) {
   await lockExamSet(tx, examSetId);
 
-  const maxOrderRes: Array<{ max_order: number | null }> = await tx.$queryRaw`
-    SELECT max(order_no)::int as max_order FROM public.exams WHERE exam_set_id = ${examSetId}::uuid
-  `;
-  const nextOrder = (maxOrderRes[0]?.max_order ?? 0) + 1;
+  const tests = await tx.exams.findMany({ where: { exam_set_id: examSetId }, select: { order_no: true } });
+  const nextOrder = nextTestNumber(tests.map(test => test.order_no));
   const testTitle = title?.trim() || `Test ${nextOrder}`;
 
   const created = await tx.exams.create({
@@ -172,10 +177,14 @@ export async function addTest(
 }
 
 export async function deleteTestInTx(tx: Prisma.TransactionClient, examId: string, actorId?: string | null) {
+  // Đợi giao dịch công khai hoàn tất trước khi đọc điều kiện xóa ở câu lệnh kế tiếp.
+  await tx.$queryRaw`SELECT s.id FROM public.exam_sets s
+    JOIN public.exams e ON e.exam_set_id=s.id WHERE e.id=${examId}::uuid FOR UPDATE OF s`;
   const exam = await tx.exams.findUnique({
     where: { id: examId },
-    include: {
-      skills: true,
+    select: {
+      title: true, exam_set_id: true,
+      skills: { select: { published_at: true } },
       _count: {
         select: { attempts: true },
       },
@@ -187,7 +196,6 @@ export async function deleteTestInTx(tx: Prisma.TransactionClient, examId: strin
   }
 
   const examSetId = exam.exam_set_id;
-  await lockExamSet(tx, examSetId);
 
   // QB-08: Test chưa từng đăng và không có attempts
   const everPublished = exam.skills.some((s) => s.published_at !== null);
@@ -202,6 +210,20 @@ export async function deleteTestInTx(tx: Prisma.TransactionClient, examId: strin
   }
 
   await deleteExamTree(tx, [examId]);
+
+  // Cập nhật từ số nhỏ đến lớn để không trùng khóa (exam_set_id, order_no).
+  const remaining = await tx.exams.findMany({
+    where: { exam_set_id: examSetId }, orderBy: { order_no: 'asc' },
+    select: { id: true, order_no: true, title: true },
+  });
+  for (const [index, test] of remaining.entries()) {
+    const order = index + 1;
+    if (test.order_no === order) continue;
+    await tx.exams.update({ where: { id: test.id }, data: {
+      order_no: order, updated_at: new Date(),
+      ...(test.title === `Test ${test.order_no}` && { title: `Test ${order}` }),
+    } });
+  }
 
   await writeAudit(tx, {
     actorId,

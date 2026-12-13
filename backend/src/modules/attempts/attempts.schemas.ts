@@ -16,8 +16,8 @@ export const RECORDING_MAX_DURATION_MS = 31 * 60 * 1000;
 export const DEADLINE_GRACE_SECONDS = 120;
 // Sau khi hoàn thành vẫn cho tải/xác nhận bản ghi đã đăng ký trong cửa sổ này (đồng bộ lại sau khi mất mạng).
 export const POST_COMPLETE_UPLOAD_WINDOW_MS = 15 * 60 * 1000;
-// BR-CONTENT-001: hạn nội dung = thời điểm hoàn thành + 14 ngày. Mở/tải không đổi hạn.
-export const CONTENT_RETENTION_DAYS = 14;
+// BR-CONTENT-001 tính hạn từ khi hoàn thành. Giáo viên công bố sẽ tính lại hạn.
+export const CONTENT_RETENTION_DAYS = 30;
 export const DOWNLOAD_URL_TTL_SECONDS = 300;
 // Lượt IN_PROGRESS bị bỏ quá lâu thì job dọn dẹp chuyển ABANDONED và xóa file.
 export const STALE_IN_PROGRESS_HOURS = 48;

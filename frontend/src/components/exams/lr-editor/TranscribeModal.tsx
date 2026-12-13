@@ -2,7 +2,6 @@ import React, { useEffect, useState, useRef } from 'react';
 import {
   startTranscription,
   getTranscriptionJob,
-  type TranscriptionJobResult,
 } from '../../../lib/exams/exam-editor.ts';
 
 export type TranscribeModalProps = {
@@ -27,24 +26,21 @@ export default function TranscribeModal({
   const [status, setStatus] = useState<'idle' | 'loading' | 'preview' | 'error'>('idle');
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [paragraphs, setParagraphs] = useState<Array<{ label: string; text: string; startSec: number }>>([]);
-  const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const startTimeRef = useRef<number>(0);
+  const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const generation = useRef(0);
 
   function stopPolling() {
-    if (pollTimerRef.current) {
-      clearInterval(pollTimerRef.current);
-      pollTimerRef.current = null;
-    }
+    generation.current++;
+    if (pollTimerRef.current !== null) clearTimeout(pollTimerRef.current);
+    pollTimerRef.current = null;
   }
 
   useEffect(() => {
-    if (!isOpen) {
-      stopPolling();
-      setStatus('idle');
-      setErrorMsg('');
-      setParagraphs([]);
-    }
-  }, [isOpen]);
+    setStatus('idle');
+    setErrorMsg('');
+    setParagraphs([]);
+    return stopPolling;
+  }, [isOpen, skillId, orderNo, audioPath]);
 
   async function handleStart() {
     if (!audioPath) {
@@ -53,44 +49,52 @@ export default function TranscribeModal({
       return;
     }
 
+    stopPolling();
+    const session = generation.current;
+    const started = Date.now();
     setStatus('loading');
     setErrorMsg('');
-    startTimeRef.current = Date.now();
-
     try {
       const { jobId } = await startTranscription(skillId, orderNo, audioPath);
-
-      pollTimerRef.current = setInterval(async () => {
-        // Tối đa 5 phút
-        if (Date.now() - startTimeRef.current > 300000) {
-          stopPolling();
+      if (session !== generation.current) return;
+      let retries = 0;
+      async function poll() {
+        if (session !== generation.current) return;
+        if (Date.now() - started >= 300_000) {
           setStatus('error');
-          setErrorMsg('Quá thời gian chờ tạo transcript (5 phút). Vui lòng thử lại sau.');
+          setErrorMsg('Quá thời gian chờ tạo transcript (5 phút). Vui lòng thử lại.');
           return;
         }
-
         try {
-          const res: TranscriptionJobResult = await getTranscriptionJob(jobId);
+          const res = await getTranscriptionJob(jobId);
+          if (session !== generation.current) return;
+          retries = 0;
           if (res.status === 'done') {
-            stopPolling();
-            setStatus('preview');
             setParagraphs(res.paragraphs || []);
-          } else if (res.status === 'error') {
-            stopPolling();
+            setStatus('preview');
+            return;
+          }
+          if (res.status === 'error') {
             setStatus('error');
             setErrorMsg(res.message || 'Không thể tạo transcript từ ghi âm này.');
+            return;
           }
-        } catch (pollErr: unknown) {
-          stopPolling();
-          setStatus('error');
-          const msg = pollErr instanceof Error ? pollErr.message : 'Lỗi kết nối khi kiểm tra tiến độ.';
-          setErrorMsg(msg);
+        } catch (err) {
+          if (session !== generation.current) return;
+          const status = (err as { status?: number })?.status;
+          if ((status && status < 500 && status !== 429) || ++retries > 3) {
+            setStatus('error');
+            setErrorMsg(err instanceof Error ? err.message : 'Lỗi kết nối khi kiểm tra tiến độ.');
+            return;
+          }
         }
-      }, 3000);
-    } catch (err: unknown) {
+        pollTimerRef.current = setTimeout(poll, 3000);
+      }
+      pollTimerRef.current = setTimeout(poll, 3000);
+    } catch (err) {
+      if (session !== generation.current) return;
       setStatus('error');
-      const msg = err instanceof Error ? err.message : 'Không thể khởi động dịch vụ tạo transcript.';
-      setErrorMsg(msg);
+      setErrorMsg(err instanceof Error ? err.message : 'Không thể khởi động dịch vụ tạo transcript.');
     }
   }
 

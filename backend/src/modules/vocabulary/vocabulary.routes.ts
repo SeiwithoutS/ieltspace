@@ -3,7 +3,7 @@ import type { PrismaClient } from "@prisma/client";
 import { z } from "zod";
 
 import {
-  requireAuth,
+  requireAuth, requireFreshAuth,
   requireRole,
 } from "../../middleware/auth.js";
 
@@ -124,7 +124,7 @@ function parseId(value: unknown): string {
 export function createVocabularyAdminRouter(prisma: PrismaClient) {
   const router = Router();
 
-  router.use(requireAuth, requireRole("ADMIN"));
+  router.use(requireFreshAuth, requireRole("ADMIN"));
 
   // Danh sách bộ từ dành cho quản lý.
   router.get("/", asyncHandler(async (_req, res) => {

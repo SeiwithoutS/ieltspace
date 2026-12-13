@@ -16,7 +16,6 @@ type Tile = {
   bar: string;
   value: number | null;
   delta: { text: string; tone: 'up' | 'down' } | null;
-  previous: number | null;
 };
 
 type Props = {
@@ -35,15 +34,14 @@ export default function SkillAverages({ bandAverages, goalOverall, loading = fal
   const overall = overallBand(averages);
 
   const tiles: Tile[] = [
-    { key: 'OVERALL', name: 'Trung bình tổng', chipBg: ink, chipFg: 'var(--study-surface, #FFFFFF)', bar: ink, value: overall, delta: null, previous: null },
+    { key: 'OVERALL', name: 'Trung bình tổng', chipBg: ink, chipFg: 'var(--study-surface, #FFFFFF)', bar: ink, value: overall, delta: null },
     ...skills.map((skill): Tile => {
       const item = bandAverages?.[skill];
       const theme = skillTheme[skill];
       return {
         key: skill, name: skillNames[skill], chipBg: theme.bg, chipFg: theme.fg, bar: theme.fg,
         value: item ? item.average : null,
-        delta: item ? bandDelta(item.latest, item.previous) : null,
-        previous: item?.previous ?? null,
+        delta: !loading && item ? bandDelta(item.average, goalOverall) : null,
       };
     }),
   ];
@@ -74,7 +72,7 @@ export default function SkillAverages({ bandAverages, goalOverall, loading = fal
             </span>
             {tile.delta && <span style={{ fontSize: 16, fontWeight: 700, color: tile.delta.tone === 'up' ? green : red }}>{tile.delta.text}</span>}
           </div>
-          {tile.delta && tile.previous !== null && <div style={{ marginTop: 2, fontSize: 12, color: muted }}>so với lần thi trước ({formatBand(tile.previous)})</div>}
+          {tile.delta && goalOverall != null && <div style={{ marginTop: 2, fontSize: 12, color: muted }}>so với mục tiêu ({formatBand(goalOverall)})</div>}
           <div aria-hidden="true" style={{ flex: 'none', height: 10 }} />
           <div role="progressbar" aria-label={`Tiến độ ${tile.name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}
             aria-valuetext={statusText}

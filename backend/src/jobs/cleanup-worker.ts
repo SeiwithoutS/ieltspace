@@ -1,17 +1,27 @@
 export function startCleanupWorker(run: () => Promise<{ failed: number }>, intervalMs: number, name: string) {
   let current: Promise<void> | undefined;
+  let stopped = false;
+  let timer: NodeJS.Timeout | undefined;
   function tick() {
-    if (current) return;
+    if (stopped || current) return;
+    let delay = intervalMs;
     current = Promise.resolve().then(run).then(result => {
-      if (result.failed) console.error(`${name} will retry work that could not finish.`);
+      if (result.failed) {
+        delay = Math.min(intervalMs, 300_000);
+        console.error(`${name} will retry work that could not finish.`);
+      }
     }).catch(() => {
+      delay = Math.min(intervalMs, 300_000);
       console.error(`${name} could not finish. The worker will retry.`);
-    }).finally(() => { current = undefined; });
+    }).finally(() => {
+      current = undefined;
+      if (!stopped) timer = setTimeout(tick, delay).unref();
+    });
   }
   tick();
-  const timer = setInterval(tick, intervalMs).unref();
   return async () => {
-    clearInterval(timer);
+    stopped = true;
+    clearTimeout(timer);
     await current;
   };
 }

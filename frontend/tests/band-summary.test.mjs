@@ -1,9 +1,37 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { aiBandView, pickBandView, teacherBandView } from '../src/lib/grading/band-summary.ts';
+import { savedAiScores, aiBandView, pickBandView, teacherBandView } from '../src/lib/grading/band-summary.ts';
 
 const group = (sectionNumber, band, task, scores) => ({ sectionNumber, band,
   criteria: [task, 'COHERENCE_COHESION', 'LEXICAL_RESOURCE', 'GRAMMATICAL_RANGE_ACCURACY'].map((code, index) => ({ code, score: scores[index] })) });
+
+test('Bài hết hạn đọc điểm còn lưu, ưu tiên phiếu đã công bố', () => {
+  const task = { overallBand: null, groups: [group(2, 7, 'TASK_RESPONSE', [7, 7, 6, 7])] };
+  const expired = { status: 'EXPIRED', retainedScores: task };
+  const view = aiBandView(savedAiScores(JSON.parse(JSON.stringify(expired))), true);
+  assert.deepEqual([view.band, view.partialLabel], [7, 'Band Task 2']);
+  assert.equal(pickBandView({ source: 'TEACHER', band: 8, criteria: [] }, view).band, 8);
+  const old = { overallBand: 6.5, groups: [] };
+  assert.equal(savedAiScores(expired, { status: 'EXPIRED', retainedScores: old }), task);
+  const whole = { overallBand: null, groups: [] };
+  assert.equal(savedAiScores({ status: 'COMPLETED', result: whole }, { status: 'EXPIRED', retainedScores: old }), old);
+  assert.equal(savedAiScores({ status: 'EXPIRED' }), undefined);
+});
+
+test('Speaking cũ chỉ bổ sung band cùng Part và giữ nguyên điểm bản chép lời', () => {
+  const part = (sectionNumber, band, score) => ({ overallBand: null, groups: [{ sectionNumber, band,
+    criteria: [{ code: 'LEXICAL_RESOURCE', score }] }] });
+  const recent = part(2, null, 6);
+  for (const job of [result => ({ status: 'COMPLETED', result }), retainedScores => ({ status: 'EXPIRED', retainedScores })]) {
+    const result = savedAiScores(job(recent), job(part(2, 7, 8)));
+    const view = aiBandView(result, false);
+    assert.deepEqual([view.partialLabel, view.band, view.criteria[0].score], ['Band Part 2', 7, 6]);
+    assert.equal(recent.groups[0].band, null);
+    assert.equal(savedAiScores(job(recent), job(part(1, 8, 7))), recent);
+    assert.equal(savedAiScores(job(recent), job({ overallBand: 8, groups: [] })), recent);
+    assert.equal(savedAiScores(job(part(2, 0, 0)), job(part(2, 7, 6))).groups[0].band, 0);
+  }
+});
 
 test('AI Writing hai Task gộp tiêu chí nội dung và lấy trung bình theo nửa band', () => {
   const view = aiBandView({ overallBand: 6.5, groups: [group(1, 6, 'TASK_ACHIEVEMENT', [6, 6, 7, 6]), group(2, 7, 'TASK_RESPONSE', [7, 7, 7, 7])] }, true);

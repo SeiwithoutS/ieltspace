@@ -52,7 +52,7 @@ test('Admin account history, staff creation, MFA, deletion and protection agains
     NODE_ENV: 'test', FRONTEND_ORIGIN: origin, AUTH_EMAIL_REDIRECT_URL: origin + '/login',
     SUPABASE_URL: supabase, SUPABASE_PUBLISHABLE_KEY: 'test-public', SUPABASE_SERVICE_ROLE_KEY: 'test-admin',
     DATABASE_URL: 'postgresql://unused:unused@localhost:1/unused',
-    STORAGE_BUCKET_AVATARS: 'avatars',
+    STORAGE_BUCKET_AVATARS: 'avatars', STORAGE_BUCKET_RECORDINGS: 'speaking-recordings',
   });
   const { PGlite } = await import(pathToFileURL(resolve(pgModule)).href);
   const { Prisma } = await import('@prisma/client');
@@ -141,6 +141,8 @@ test('Admin account history, staff creation, MFA, deletion and protection agains
   let rejectAuthDeletion = true;
   let rejectAvatarDeletion = true;
   const removedAvatars = [];
+  const removedRecordings = [];
+  let rejectRecordingDeletion = true;
   const unexpectedProviderRequests = [];
   const createdAuth = new Map();
   function providerUser(user) {
@@ -165,6 +167,11 @@ test('Admin account history, staff creation, MFA, deletion and protection agains
       throw new Error('Unexpected external request');
     }
     if (url.pathname.endsWith('/jwks.json')) return Response.json({ keys: [jwk] });
+    if (url.pathname.endsWith('/storage/v1/object/speaking-recordings') && options?.method === 'DELETE') {
+      if (rejectRecordingDeletion) return Response.json({ message: 'Temporary failure' }, { status: 503 });
+      removedRecordings.push(...JSON.parse(options.body).prefixes);
+      return Response.json([]);
+    }
     if (url.pathname.endsWith('/storage/v1/object/avatars') && options?.method === 'DELETE') {
       if (rejectAvatarDeletion) return Response.json({ message: 'Temporary storage error' }, { status: 503 });
       removedAvatars.push(...JSON.parse(options.body).prefixes);
@@ -347,6 +354,51 @@ test('Admin account history, staff creation, MFA, deletion and protection agains
   await db.query("DELETE FROM public.user_login_events WHERE created_at < '2025-02-01'");
   await db.query("DELETE FROM public.audit_logs WHERE created_at < '2025-02-01'");
 
+  await t.test('JWT quản lý ký bằng khóa thử, hết hạn và làm mới bộ nhớ hồ sơ', async () => {
+    const { verifyAccessToken, findActiveUser, invalidateUserCache, clearUserCache, getUserCacheSize } = await import('../dist/middleware/auth.js');
+    clearUserCache();
+    assert.equal(await verifyAccessToken(tokens.actor), actor.auth);
+    const user = await findActiveUser(actor.auth);
+    assert.equal(user.role, 'ADMIN');
+    assert.equal(await findActiveUser(actor.auth), user);
+    invalidateUserCache(actor.auth);
+    assert.equal(getUserCacheSize(), 0);
+    assert.notEqual(await findActiveUser(actor.auth), user);
+    const expired = await new SignJWT({}).setProtectedHeader({ alg: 'ES256', kid: jwk.kid }).setSubject(actor.auth)
+      .setIssuer(supabase + '/auth/v1').setAudience('authenticated').setExpirationTime(1).sign(privateKey);
+    await assert.rejects(verifyAccessToken(expired), { code: 'INVALID_TOKEN', statusCode: 401 });
+    clearUserCache();
+  });
+
+  await t.test('Quyền quản lý được kiểm tra lại khi tài khoản thay đổi ở phiên khác', async () => {
+    const paths = ['/admin/users', '/admin/statistics', '/admin/support/reports'];
+    const otherSession = await getToken(second);
+    const status = async (path, token) => (await request(path, { token })).status;
+    for (const path of paths) {
+      assert.equal(await status(path), 401);
+      assert.equal(await status(path, tokens.learner), 403);
+    }
+    const { findActiveUser, invalidateUserCache, clearUserCache, getUserCacheSize } = await import('../dist/middleware/auth.js');
+    clearUserCache();
+    assert.equal(await status(paths[0], tokens.second), 200);
+    const profile = await findActiveUser(second.auth);
+    assert.strictEqual(await findActiveUser(second.auth), profile);
+    invalidateUserCache(second.auth);
+    assert.equal(getUserCacheSize(), 0);
+    assert.notStrictEqual(await findActiveUser(second.auth), profile);
+    try {
+      await db.query("UPDATE public.users SET status='LOCKED' WHERE id=$1", [second.id]);
+      assert.equal(await status(paths[0], otherSession), 403);
+      await db.query("UPDATE public.users SET status='ACTIVE' WHERE id=$1", [second.id]);
+      assert.equal(await status(paths[0], otherSession), 200);
+      await db.query("UPDATE public.users SET role='TEACHER' WHERE id=$1", [second.id]);
+      for (const path of paths) assert.equal(await status(path, tokens.second), 403);
+    } finally {
+      await db.query("UPDATE public.users SET role='ADMIN', status='ACTIVE' WHERE id=$1", [second.id]);
+      await request('/auth/me', { token: tokens.second });
+    }
+  });
+
   await t.test('Support and notifications enforce ownership, retry once and persist read state', async () => {
     const teacher = { id: randomUUID(), auth: randomUUID() };
     await db.query('INSERT INTO auth.users (id, email) VALUES ($1,$2)', [teacher.auth, teacher.auth + '@example.test']);
@@ -410,6 +462,18 @@ test('Admin account history, staff creation, MFA, deletion and protection agains
     assert.ok(firstPage.items.every(item => item.id !== nextPage.items[0].id));
     assert.equal((await request(inbox + '/read-all', { ...owner, method: 'POST' })).status, 204);
     assert.equal((await request(inbox + '/unread-count', owner)).body.unread, 0);
+    const resolve = { status: 'RESOLVED', reply: 'Đã mở lại bài.', revision: 1 };
+    const results = await Promise.all([change(resolve), change(resolve)]);
+    assert.deepEqual(results.map(row => row.body.revision), [2, 2]);
+    const detail = await request(`${mine}/${id}`, owner);
+    assert.equal(detail.body.status, 'RESOLVED');
+    assert.equal(detail.body.reply, resolve.reply);
+    assert.equal((await request(inbox + '/unread-count', owner)).body.unread, 1);
+    const inboxAfter = (await request(inbox + '?unread=1', owner)).body.items;
+    assert.equal(inboxAfter[0].referenceId, id);
+    assert.equal((await request(inbox + '/read-all', { token: teacherToken, method: 'POST' })).status, 204);
+    assert.equal((await request(inbox + '/unread-count', owner)).body.unread, 1);
+    assert.equal((await request(inbox + '/read-all', { ...owner, method: 'POST' })).status, 204);
     await db.query("UPDATE public.users SET status='LOCKED' WHERE id=$1", [learner.id]);
     assert.equal((await request(inbox, owner)).status, 403);
     assert.equal((await request(mine, owner)).status, 403);
@@ -641,8 +705,13 @@ test('Admin account history, staff creation, MFA, deletion and protection agains
   assert.deepEqual((await db.query('SELECT skill,max_pending FROM public.teacher_permissions WHERE teacher_id=$1', [recovered.id])).rows,
     [{ skill: 'WRITING', max_pending: 10 }]);
   assert.equal((await retryStaff(previousStaff)).status, 409);
-  assert.equal((await request('/auth/login', password)).status, 200);
-  assert.equal((await request('/auth/refresh', refresh)).status, 200);
+  for (const [path, options] of [['/auth/login', password], ['/auth/refresh', refresh]]) {
+    const signedIn = await request(path, options);
+    assert.equal(signedIn.status, 200);
+    assert.equal(signedIn.body.user.id, learner.id);
+    assert.ok(signedIn.cookies.some(cookie => cookie.startsWith('ielts_refresh_token=') &&
+      cookie.includes('HttpOnly') && cookie.includes('Max-Age=172800')));
+  }
   assert.equal((await request('/auth/google/callback?code=test-code', google)).location, origin + '/auth/callback');
   assert.equal((await request('/auth/refresh', refresh)).status, 200);
   const loginHistory = (await adminGet('/' + learner.id + '/history?kind=login')).body;
@@ -709,7 +778,11 @@ test('Admin account history, staff creation, MFA, deletion and protection agains
   const createStaff = (account, code, token = activeToken) => request('/admin/users/staff', {
     token, method: 'POST', json: { account, code },
   });
+  const { staffAccount } = await import('../dist/modules/users/staff-accounts.js');
   const staff = { fullName: 'Giáo viên mới', email: 'staff@example.test', role: 'TEACHER', writing: true, speaking: false, maxPending: 4 };
+  assert.equal(staffAccount.parse({ ...staff, maxPending: undefined }).maxPending, 10);
+  assert.equal(staffAccount.parse(staff).maxPending, 4);
+  assert.equal(staffAccount.safeParse({ ...staff, maxPending: 0 }).success, false);
   const admin = { fullName: 'Quản lý mới', email: 'staff-admin@example.test', role: 'ADMIN' };
   assert.equal((await createStaff(admin)).body.code, 'AUTHENTICATOR_REQUIRED');
   assert.equal((await createStaff(staff, undefined, tokens.learner)).status, 403);
@@ -796,6 +869,8 @@ test('Admin account history, staff creation, MFA, deletion and protection agains
       SELECT done.id, credit.id, now() + interval '72 hours' FROM done, credit RETURNING id, skill_attempt_id
   `, [profile.id]);
   const submissionId = fixture.rows[0].skill_attempt_id;
+  const recording = 'speaking/' + profile.id + '/' + submissionId + '/answer.webm';
+  await db.query('UPDATE public.submission_contents SET audio_path=$2, text_content=null WHERE skill_attempt_id=$1', [submissionId, recording]);
   const avatar = profile.id + '/' + randomUUID() + '.jpg';
   await db.query('UPDATE public.users SET avatar_url=$2 WHERE id=$1', [profile.id, avatar]);
   assert.equal((await remove(profile.id, deleteAction)).status, 202);
@@ -813,9 +888,16 @@ test('Admin account history, staff creation, MFA, deletion and protection agains
   rejectAvatarDeletion = false;
   assert.equal((await cleanup()).body.cleanup, 'PENDING');
   assert.deepEqual(removedAvatars, [avatar]);
+  assert.deepEqual(removedRecordings, []);
+  assert.deepEqual((await db.query('select recordings from public.account_deletion_jobs where user_id=$1', [profile.id])).rows[0].recordings, [recording]);
+  rejectRecordingDeletion = false;
+  assert.equal((await cleanup()).body.cleanup, 'PENDING');
+  assert.deepEqual(removedRecordings, [recording]);
   rejectAuthDeletion = false;
   const finished = await cleanup();
   assert.equal(finished.body.cleanup, 'COMPLETE');
+  assert.deepEqual(removedRecordings, [recording]);
+  assert.deepEqual(unexpectedProviderRequests, []);
   assert.deepEqual(removedAvatars, [avatar]);
   assert.equal((await remove(profile.id, deleteAction)).body.changed, false);
   assert.equal((await db.query("SELECT count(*)::int AS n FROM public.audit_logs WHERE entity_id=$1 AND action='USER_DELETED'", [profile.id])).rows[0].n, 1);
@@ -825,7 +907,7 @@ test('Admin account history, staff creation, MFA, deletion and protection agains
     const options = { token: activeToken };
     const queue = '/admin/support/reports';
     const before = (await request(queue, options)).body;
-    const [answered] = before.items.filter(item => item.status === 'IN_PROGRESS');
+    const answered = before.items.find(item => item.status === 'RESOLVED' && item.reply === 'Đã mở lại bài.');
     assert.ok(answered.reply);
 
     const action = { ...deleteAction, previousRole: 'LEARNER' };

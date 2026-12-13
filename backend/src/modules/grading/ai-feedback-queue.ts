@@ -2,7 +2,7 @@ import { Prisma } from '@prisma/client';
 import { ZodError } from 'zod';
 import { prisma } from '../../lib/prisma.js';
 import { HttpError } from '../../utils/http.js';
-import { createAiFeedbackService, type AiFeedbackJobUpdate } from './ai-feedback.service.js';
+import { createAiFeedbackService, retainedBandOnExpiry, type AiFeedbackJobUpdate } from './ai-feedback.service.js';
 import { speakingTranscriptsSchema, type AiFeedbackResponse, type SpeakingTranscripts } from './ai-feedback-contract.js';
 
 const maxRuns = 3;
@@ -64,13 +64,7 @@ export function createAiFeedbackQueue({ db = prisma, sampleIds, process, clock =
         OR (s.content_status='AVAILABLE' AND (s.content_expires_at IS NULL OR s.content_expires_at<=${now}::timestamptz)))
       ORDER BY j.id LIMIT ${maxCleanup} FOR UPDATE OF j SKIP LOCKED
     ) UPDATE public.ai_feedback_jobs j SET status='EXPIRED',
-      -- Giữ band tổng, band từng phần và điểm từng tiêu chí (không nhận xét, dẫn chứng, nội dung) để band trung bình không mất.
-      retained_band=CASE WHEN j.status='COMPLETED' AND jsonb_typeof(j.details->'result'->'overallBand')='number' THEN jsonb_build_object(
-        'at', j.updated_at, 'overallBand', j.details->'result'->'overallBand',
-        'groups', COALESCE((SELECT jsonb_agg(jsonb_build_object('sectionNumber', g->'sectionNumber', 'band', g->'band',
-          'criteria', COALESCE((SELECT jsonb_agg(jsonb_build_object('code', c->'code', 'score', c->'score'))
-            FROM jsonb_array_elements(g->'criteria') c), '[]'::jsonb))) FROM jsonb_array_elements(j.details->'result'->'groups') g), '[]'::jsonb))
-        ELSE j.retained_band END,
+      retained_band=${retainedBandOnExpiry},
       details='{}'::jsonb, previous_transcript=NULL, transcript_rows=NULL, updated_at=${now}::timestamptz,
       revision=j.revision+1, lease_until=NULL FROM expired WHERE j.id=expired.id`;
   }

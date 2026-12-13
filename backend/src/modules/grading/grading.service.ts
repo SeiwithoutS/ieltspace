@@ -3,6 +3,7 @@ import { prisma } from '../../lib/prisma.js';
 import { lockAccountWrites } from '../../shared/account-write-lock.js';
 import { writeAudit } from '../../shared/audit.js';
 import { HttpError } from '../../utils/http.js';
+import { CONTENT_RETENTION_DAYS } from '../attempts/attempts.schemas.js';
 import { claimGradingCredit, weeklyGradingCredits, weekWindow } from './grading-credits.js';
 
 export type GradingSkill = 'WRITING' | 'SPEAKING';
@@ -62,7 +63,7 @@ async function cancelAndRefund(tx: Tx, row: Cancellable, at: Date, reason: 'ASSI
   await tx.$executeRaw`INSERT INTO public.credit_refunds(grading_request_id,bonus_credit_id,status,refunded_at)
     VALUES (${row.id}::uuid,${bonus.id}::uuid,'COMPLETED',${at}::timestamptz)`;
   await tx.$executeRaw`UPDATE public.skill_attempts SET content_status='AVAILABLE',
-    content_expires_at=COALESCE(initial_expires_at,content_expires_at,completed_at + interval '14 days')
+    content_expires_at=COALESCE(initial_expires_at,content_expires_at,completed_at + (${CONTENT_RETENTION_DAYS} * interval '24 hours'))
     WHERE id=${row.attemptId}::uuid AND content_status='HELD'`;
   if (row.teacherId) await revokeIfIdle(tx, row.teacherId, row.skill);
   if (actorId) await writeAudit(tx, { actorId, action: 'GRADING_TEACHER_UNAVAILABLE', entityType: 'USER',

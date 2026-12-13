@@ -25,11 +25,11 @@ type Row = StudyResult & { view: WsRowView | null };
 type Notice = { tone: 'ok' | 'error'; text: string };
 
 function scopeLabel(row: StudyResult): string {
-  if (row.scope === 'FULL_EXAM' || row.scope === 'FULL_SKILL') return 'Full Test';
   if (row.skill === 'WRITING' || row.skill === 'SPEAKING') {
     const label = wsSectionsLabel(row.skill === 'WRITING' ? 'Writing' : 'Speaking', row.sections);
     if (label) return label === 'Cả kỹ năng' ? 'Full Test' : label;
   }
+  if (row.scope === 'FULL_EXAM' || row.scope === 'FULL_SKILL') return 'Full Test';
   return row.scope === 'SECTION' ? 'Practice' : 'Theo nhóm câu';
 }
 
@@ -42,7 +42,7 @@ function wsTone(view: WsRowView): Tone {
 
 function resultCell(row: Row): { text: string; tone: Tone; sub: string | null } {
   if (row.view) {
-    const aiOnly = row.bandSource === 'AI' && row.band !== null && row.view.outcome !== 'published';
+    const aiOnly = row.bandSource === 'AI' && row.band !== null;
     const text = row.view.outcome === 'published' && row.band !== null ? `Đã có kết quả · ${formatBand(row.band)}`
       : aiOnly ? `${row.view.status} · ${formatBand(row.band!)}` : row.view.status;
     return { text, tone: wsTone(row.view), sub: aiOnly ? AI_BAND_LABEL : null };

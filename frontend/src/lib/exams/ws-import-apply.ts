@@ -1,3 +1,4 @@
+import { importFormData, type ImportAttachment } from "./import-assets";
 import { apiFetch } from "../shared/api";
 import type { ExamSetAdmin } from "./exam-admin";
 import { slotKeyOf } from "./ws-import";
@@ -32,11 +33,12 @@ export function importSlotKey(data: ImportData) {
   return data.skill === "READING" ? readingSlotKey(data) : slotKeyOf(data);
 }
 
-export async function applyWsImport(set: ExamSetAdmin, data: ImportData, fileName: string): Promise<WsImportResult> {
+export async function applyWsImport(set: ExamSetAdmin, data: ImportData, fileName: string, attachments: ImportAttachment[] = []): Promise<WsImportResult> {
+  const payload = examImportPayload(set, data, fileName);
   const url = "/admin/exam-sets/" + set.id + "/imports";
   const { requestKey, undoToken, ...saved } = await apiFetch<Omit<WsImportResult, "skillName" | "undo"> & { requestKey: string; undoToken: string | null }>(url, {
     method: "POST",
-    json: examImportPayload(set, data, fileName),
+    ...(attachments.length ? { body: importFormData(payload, attachments) } : { json: payload }),
   });
   return {
     ...saved,

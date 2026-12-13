@@ -10,6 +10,21 @@ import { geminiResponse, longAnswer, sampleSentences, visualPng, writingOutput }
 const pgModule = process.env.SAMPLE_TEST_PGLITE_MODULE;
 const day = 86_400_000;
 
+function assertRetained(job, result) {
+  assert.equal(job.status, 'EXPIRED');
+  assert.deepEqual(job.details, {});
+  assert.equal(job.transcript_rows, null);
+  assert.equal(job.previous_transcript, null);
+  assert.ok(job.retained_band?.at);
+  assert.deepEqual(job.retained_band, {
+    at: job.retained_band.at,
+    overallBand: result.overallBand,
+    groups: result.groups.map(({ sectionNumber, band, criteria }) => ({
+      sectionNumber, band, criteria: criteria.map(({ code, score }) => ({ code, score })),
+    })),
+  });
+}
+
 test('W/S đã lưu: quyền, phạm vi, đếm phiên và chạy lại job dọn trên PostgreSQL', { skip: !pgModule, timeout: 45_000 }, async t => {
   Object.assign(process.env, {
     NODE_ENV: 'test', FRONTEND_ORIGIN: 'http://localhost:3000', AUTH_EMAIL_REDIRECT_URL: 'http://localhost:3000/login',
@@ -267,7 +282,8 @@ test('W/S đã lưu: quyền, phạm vi, đếm phiên và chạy lại job dọ
         assert.deepEqual((await send('get', { target: createAttemptsRouter(deps, sql) })).body.result, result);
         assert.equal((await send('post')).body.jobId, queued.jobId);
         await assert.rejects(send('get', { user: other }), eqStatus(404));
-        assert.deepEqual((await history()).items, before);
+        assert.deepEqual((await history()).items, before.map(row => row.id === w
+          ? { ...row, band: 7, bandSource: 'AI' } : row));
         assert.deepEqual(await readLearnerDashboard(sql, owner, 7), dashboardBefore);
         assert.deepEqual((await db.query('SELECT (SELECT count(*)::int FROM public.support_credits WHERE used_at IS NOT NULL) AS credits, (SELECT count(*)::int FROM public.grading_requests) AS teacher')).rows[0],
           { credits: 1, teacher: 0 });
@@ -383,16 +399,29 @@ test('W/S đã lưu: quyền, phạm vi, đếm phiên và chạy lại job dọ
         assert.deepEqual((await send('get', { id: s })).body, oldFeedback);
         assert.deepEqual((await legacy()).body.previousTranscript, prior);
         await db.query("UPDATE public.skill_attempts SET content_status='EXPIRED' WHERE id=$1", [s]);
-        assert.equal((await legacy()).body.previousTranscript, undefined);
+        const expiredPrior = (await legacy()).body;
+        assert.equal(expiredPrior.previousTranscript, undefined);
+        assert.equal(expiredPrior.retainedScores.groups[0].criteria[1].score, 7);
+        assert.equal('transcripts' in expiredPrior, false);
+        assert.equal('result' in expiredPrior, false);
         assert.equal((await readAudio()).body.status, 'EXPIRED');
         assert.equal((await readRestore()).body.status, 'EXPIRED');
         assert.equal((await readRestore()).body.transcripts, undefined);
         await queue.runOnce();
         assert.equal((await db.query('SELECT count(*)::int AS retained FROM public.ai_feedback_jobs WHERE skill_attempt_id=$1 AND previous_transcript IS NOT NULL', [s])).rows[0].retained, 0);
+        const expiredJobs = (await db.query('SELECT * FROM public.ai_feedback_jobs WHERE skill_attempt_id=$1', [s])).rows;
+        assertRetained(expiredJobs.find(j => j.mode === 'SPEAKING_AUDIO'), prior.result);
+        assert.deepEqual((await legacy()).body.retainedScores, expiredPrior.retainedScores);
+        assert.equal(expiredJobs.find(j => j.mode === 'SPEAKING_RETRANSCRIPTION').retained_band, null);
         await db.query("UPDATE public.skill_attempts SET content_status='AVAILABLE' WHERE id=$1", [s]);
 
         await db.query("UPDATE public.skill_attempts SET content_status='EXPIRED' WHERE id=$1", [w]);
-        assert.deepEqual((await send('get')).body, { ...queued, updatedAt: retryAt, status: 'EXPIRED' });
+        const expiredWriting = (await send('get')).body;
+        assert.equal(expiredWriting.status, 'EXPIRED');
+        assert.equal(expiredWriting.updatedAt, retryAt);
+        assert.equal(expiredWriting.jobId, queued.jobId);
+        assert.equal(expiredWriting.retainedScores.groups[0].band, 7);
+        assert.equal('result' in expiredWriting, false);
         await assert.rejects(send('post'), eqStatus(410));
         assert.equal((await afterRetry.transition(queued.jobId, 4, { status: 'EXPIRED' })).response.status, 'EXPIRED');
         assert.deepEqual((await db.query('SELECT details FROM public.ai_feedback_jobs WHERE id=$1', [queued.jobId])).rows[0].details, {});
@@ -425,8 +454,11 @@ test('W/S đã lưu: quyền, phạm vi, đếm phiên và chạy lại job dọ
     assert.equal((await call('/:id', 'delete', { id: abandoned })).status, 204);
     const lr = (await db.query(`INSERT INTO public.attempts(user_id,exam_id,attempt_type) VALUES ($1,$2,'FULL_SKILL') RETURNING id`, [owner, examId])).rows[0].id;
     await db.query('INSERT INTO public.skill_attempts(attempt_id,exam_skill_id,started_at) VALUES ($1,$2,$3)', [lr, reading, now]);
-    await db.query(`UPDATE public.skill_attempts SET content_status='HELD' WHERE id=$1`, [w]);
-    now = new Date(now.getTime() + 14 * day - 5_000);
+    now = new Date(now.getTime() + 14 * day);
+    assert.equal((await saved(owner)).body.tasks[0].text, text);
+    assert.match((await url(owner)).body.url, /\?ttl=300$/);
+    await db.query("UPDATE public.skill_attempts SET content_status='HELD' WHERE id=$1", [w]);
+    now = new Date(now.getTime() + 16 * day - 5_000);
     assert.match((await url(owner)).body.url, /\?ttl=5$/);
     now = new Date(now.getTime() + 5_000);
     await assert.rejects(url(owner), { statusCode: 410 });
@@ -734,7 +766,7 @@ test('W/S đã lưu: quyền, phạm vi, đếm phiên và chạy lại job dọ
         const advance = ms => { workerNow = new Date(workerNow.getTime() + ms); };
         const jobs = createAiFeedbackService(sql, clock);
         const queue = (process, options = {}) => createAiFeedbackQueue({ db: sql, sampleIds: [id], clock, process, ...options });
-        const row = async () => (await db.query(`SELECT id,status,details,revision,run_count,lease_until,transcript_rows
+        const row = async () => (await db.query(`SELECT id,status,details,revision,run_count,lease_until,transcript_rows,previous_transcript,retained_band
           FROM public.ai_feedback_jobs WHERE skill_attempt_id=$1`, [id])).rows[0];
         const enqueue = async (mode = 'SPEAKING_TRANSCRIPT') => {
           await db.query(`WITH removed AS (DELETE FROM public.ai_feedback_jobs WHERE skill_attempt_id=$1 RETURNING used_credit_id)
@@ -991,7 +1023,7 @@ test('W/S đã lưu: quyền, phạm vi, đếm phiên và chạy lại job dọ
             const expired = await row();
             assert.equal(expired.status, 'EXPIRED');
             assert.equal(expired.lease_until, null);
-            assert.deepEqual(expired.details, {});
+            assertRetained(expired, result);
             await queue(async () => assert.fail('Không được nhận lại job hết hạn')).runOnce();
             assert.deepEqual(await row(), expired);
           } finally { await db.query('UPDATE public.skill_attempts SET content_expires_at=$2 WHERE id=$1', [id, original]); }
@@ -1278,6 +1310,27 @@ test('W/S đã lưu: quyền, phạm vi, đếm phiên và chạy lại job dọ
             return jobs.read(user, id);
           };
 
+          const expireWriting = async (id, scored, direct = false) => {
+            await db.query('UPDATE public.skill_attempts SET content_expires_at=$2 WHERE id=$1', [id, now]);
+            const read = async () => (await db.query('SELECT * FROM public.ai_feedback_jobs WHERE id=$1', [scored.jobId])).rows[0];
+            const before = await read();
+            const cleanup = createAiFeedbackQueue({ db: sql, clock: () => now, sampleIds: [], process: async () => assert.fail('Unexpected job') });
+            if (direct) await jobs.transition(scored.jobId, before.revision, { status: 'EXPIRED' });
+            else await cleanup.runOnce();
+            const after = await read();
+            assertRetained(after, scored.result);
+            const { at, ...scores } = after.retained_band;
+            const readAgain = await jobs.read(learner, id);
+            assert.equal(readAgain.status, 'EXPIRED');
+            assert.deepEqual(readAgain.retainedScores, scores);
+            assert.equal('result' in readAgain, false);
+            await assert.rejects(jobs.read(other, id), { statusCode: 404 });
+            assert.equal(Date.parse(after.retained_band.at), before.updated_at.getTime());
+            assert.equal(after.used_credit_id, before.used_credit_id);
+            await cleanup.runOnce();
+            assert.deepEqual(await read(), after);
+          };
+
           await writingTest.test('retry Writing từ lỗi ngân sách cũ giữ job và lượt đã dùng', async () => {
             const retryOwner = randomUUID();
             await db.query("INSERT INTO public.users(id,full_name) VALUES ($1,'Retry Writing fixture')", [retryOwner]);
@@ -1330,6 +1383,7 @@ test('W/S đã lưu: quyền, phạm vi, đếm phiên và chạy lại job dọ
             assert.equal(scored.result.versions.promptVersion, 'writing-task-v4');
             assert.equal(Number((await db.query('SELECT band_score FROM public.skill_attempts WHERE id=$1', [id])).rows[0].band_score), 7.5);
             assert.equal((await jobs.read(learner, id)).jobId, scored.jobId);
+            await expireWriting(id, scored, true);
           });
 
           await writingTest.test('General luyện Task 2 chỉ trả band Task và kiểm mốc 0,75', async () => {
@@ -1341,6 +1395,7 @@ test('W/S đã lưu: quyền, phạm vi, đếm phiên và chạy lại job dọ
             assert.equal(result.result.overallBand, null);
             assert.equal(result.result.groups[0].band, 7);
             assert.equal(result.result.groups[0].criteria[0].code, 'TASK_RESPONSE');
+            await expireWriting(id, result);
           });
 
           await writingTest.test('Academic thiếu ảnh giữ ba tiêu chí hỗ trợ và band của Task đủ căn cứ', async () => {
@@ -1352,6 +1407,7 @@ test('W/S đã lưu: quyền, phạm vi, đếm phiên và chạy lại job dọ
             assert.equal(result.result.groups[0].criteria[0].reason, 'MISSING_TASK_IMAGE');
             assert.equal(result.result.groups[0].band, null);
             assert.equal(result.result.groups[1].band, 7);
+            await expireWriting(id, result);
           });
 
           await writingTest.test('General thiếu Task chỉ gọi AI cho Task thư đã lưu', async () => {

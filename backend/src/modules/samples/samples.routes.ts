@@ -1,7 +1,7 @@
 import express, { Router, type RequestHandler } from "express";
 import { z } from "zod";
 import type { PrismaClient } from "@prisma/client";
-import { requireAuth, requireRole } from "../../middleware/auth.js";
+import { requireFreshAuth, requireRole } from "../../middleware/auth.js";
 import { asyncHandler, HttpError } from "../../utils/http.js";
 import {
   adminListSchema,
@@ -143,7 +143,7 @@ export function createSamplesAdminRouter(prisma: PrismaClient) {
     res.set("Cache-Control", "private, no-store");
     next();
   });
-  router.use(requireAuth, requireRole("ADMIN"));
+  router.use(requireFreshAuth, requireRole("ADMIN"));
 
   router.post(
     "/:id/assets",

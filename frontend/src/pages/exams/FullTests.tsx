@@ -174,7 +174,7 @@ export default function FullTests() {
               </h1>
               <p style={styleOf("margin: 0; max-width: 720px; font-size: 16px; color: #4B3D4D")}>
                 {
-                  "Làm đề đủ 4 kỹ năng với giao diện giống thi trên máy. Listening và Reading chấm ngay. Bài Writing và Speaking được lưu 14 ngày, bạn chọn gửi giáo viên chấm khi cần."
+                  "Làm đề đủ 4 kỹ năng với giao diện giống thi trên máy. Listening và Reading chấm ngay. Bài Writing và Speaking được lưu 30 ngày, bạn chọn gửi giáo viên chấm khi cần."
                 }
               </p>
               <div

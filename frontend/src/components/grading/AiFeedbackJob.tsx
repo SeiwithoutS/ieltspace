@@ -25,7 +25,7 @@ function jobDescription(job: Job, hasContent: boolean, exhausted: boolean) {
     case 'FAILED': return job.retryable
       ? `${job.reason === 'BUDGET_EXHAUSTED' ? 'Lần chấm trước bị chặn bởi giới hạn cũ.' : failureReasons[job.reason]} Chấm lại không trừ thêm lượt.`
       : failureReasons[job.reason];
-    case 'EXPIRED': return 'Nội dung đã hết hạn lưu. Kết quả và dẫn chứng không còn hiển thị.';
+    case 'EXPIRED': return 'Nội dung đã hết hạn lưu. Nhận xét và dẫn chứng không còn hiển thị.';
     case 'INSUFFICIENT_EVIDENCE': return job.result ? 'Có nhận xét cho phần đủ dẫn chứng.' : 'Bài chưa có đủ dữ liệu để đưa ra nhận xét.';
     case 'COMPLETED': return 'Kết quả đã lưu trên máy chủ.';
   }
@@ -151,7 +151,7 @@ export function JobResult({ result, mode, attempt, showBand = true }: { result: 
     {visibleGroups.map(group => <section key={group.sectionNumber ?? 'full'} className={panel}>
       <h2 className="m-0 text-base font-semibold">{group.sectionNumber === null ? 'Tiêu chí toàn bài' : `${part} ${group.sectionNumber}`}</h2>
       {group.questionComments?.length ? <>
-        <dl className="m-0 mt-3 divide-y divide-[var(--ui-line-soft)] text-sm">
+        <dl className="m-0 mt-3 divide-y divide-solid divide-[var(--ui-line-soft)] text-sm">
           {group.questionComments.map(({ questionId, comment }) => <div key={questionId} className="py-3 first:pt-0">
             <dt className="font-semibold">{recordingLabel(questionId)}</dt>
             <dd className="m-0 mt-1 break-words leading-relaxed">{comment}</dd>

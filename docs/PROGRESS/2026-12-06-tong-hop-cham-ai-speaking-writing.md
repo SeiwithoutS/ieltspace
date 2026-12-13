@@ -10,7 +10,7 @@ Học viên mở kết quả bài Luyện tập đã lưu để chọn **Chấm 
 
 **Writing.** Gemini dùng rubric `writing-task-v4`. Backend kiểm tra dẫn chứng, tính điểm theo Task và tính band khi đủ dữ liệu. Khi nhà cung cấp gặp lỗi, backend xử lý theo mã lỗi, khóa và hạn mức của từng project. Thông tin model và nguồn phiên âm chỉ phục vụ đối chiếu kỹ thuật.
 
-- [Kiểm tra ngày 13/12](2026-12-13-khoi-phuc-cham-speaking-tu-ban-chep-loi.md) · [Đối chiếu rubric và bài mẫu](#đối-chiếu-rubric-ielts-và-bài-mẫu-công-khai) · [Báo cáo từng đợt](#phụ-lục-báo-cáo-theo-từng-đợt).
+- [Kiểm tra ngày 13/12](2026-12-13-ra-soat-toan-du-an.md#speaking-từ-bản-chép-lời) · [Đối chiếu rubric và bài mẫu](#đối-chiếu-rubric-ielts-và-bài-mẫu-công-khai) · [Báo cáo từng đợt](#phụ-lục-báo-cáo-theo-từng-đợt).
 
 ## Công việc đã thực hiện
 
@@ -48,7 +48,7 @@ Học viên mở kết quả bài Luyện tập đã lưu để chọn **Chấm 
 | Edge 159 với bài mẫu và dịch vụ mô phỏng | Học viên giữ bảng bốn tiêu chí cũ. Các điểm thiếu và band chưa có hiển thị dấu gạch ngang. Số lượt từ 5 còn 4 sau chấm AI, còn 3 sau gửi giáo viên. Giáo viên công bố 7,5 và học viên xem lại được sau F5. Phiếu Writing vẫn có bốn nhận xét và bốn điểm gợi ý. |
 | Kiểm tra mã | Build backend và frontend đạt. 67 kiểm thử backend và 19 kiểm thử frontend đạt, không bỏ qua ca nào trong các bộ đã chọn. Vite còn cảnh báo import tĩnh và động của `attempt-sync.ts`. Đợt này không cần migration mới và chưa triển khai. |
 
-Xem [chi tiết cách kiểm tra](2026-12-13-khoi-phuc-cham-speaking-tu-ban-chep-loi.md). Các mục tiếp theo ghi nhận hành vi và kết quả theo thời điểm từng đợt.
+Xem [chi tiết cách kiểm tra](2026-12-13-ra-soat-toan-du-an.md#speaking-từ-bản-chép-lời). Các mục tiếp theo ghi nhận hành vi và kết quả theo thời điểm từng đợt.
 
 ### Rà soát trước khi đưa lên Git
 

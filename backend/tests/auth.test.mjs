@@ -53,6 +53,11 @@ test('Verification resend uses the signup flow and reports throttling', async t 
   if (url.hostname !== 'example.supabase.co') return nativeFetch(input, options);
   const body = JSON.parse(options.body);
   assert.equal(body.email, 'verify@example.test');
+  if (url.pathname === '/auth/v1/signup') {
+   assert.equal(url.searchParams.get('redirect_to'), process.env.AUTH_EMAIL_REDIRECT_URL);
+   assert.deepEqual(body.data, { full_name: 'Người học thử' });
+   return Response.json({ id: 'test-user', email: body.email, identities: [] });
+  }
   if (url.pathname === '/auth/v1/token') {
    return Response.json({ code: 'email_not_confirmed', msg: 'Email not confirmed' },
     { status: 400, headers: { 'X-Supabase-Api-Version': '2024-01-01' } });
@@ -79,6 +84,10 @@ test('Verification resend uses the signup flow and reports throttling', async t 
   assert.equal((await post(signup, email, 'https://untrusted.test')).status, 403);
   assert.equal((await post(signup, { email: 'invalid' })).status, 400);
   assert.equal(providerCalls, 0);
+  const registered = await post('/register', { ...email, password: 'test-password', fullName: '  Người học thử  ' });
+  assert.equal(registered.status, 202);
+  assert.equal(registered.headers.get('set-cookie'), null);
+  assert.deepEqual(Object.keys(await registered.json()), ['message']);
   const login = await post('/login', { ...email, password: 'test-password' });
   assert.equal(login.status, 403);
   assert.equal((await login.json()).code, 'EMAIL_NOT_VERIFIED');

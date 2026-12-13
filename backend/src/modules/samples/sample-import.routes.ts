@@ -1,6 +1,6 @@
 import express, { Router, type RequestHandler } from "express";
 import type { PrismaClient } from "@prisma/client";
-import { requireAuth, requireRole } from "../../middleware/auth.js";
+import { requireFreshAuth, requireRole } from "../../middleware/auth.js";
 import { asyncHandler, HttpError } from "../../utils/http.js";
 import { parseInput } from "./samples.schemas.js";
 import { confirmSampleImport, previewSampleImport, sampleImportConfirmSchema, sampleImportWorkbookSchema } from "./sample-import.service.js";
@@ -26,10 +26,10 @@ const parseWorkbook: RequestHandler = (req, res, next) => {
 export function createSampleImportRouter(prisma: PrismaClient) {
   const router = Router();
   const admin = requireRole("ADMIN");
-  router.post("/preview", requireAuth, admin, parseWorkbook, (req, res) => {
+  router.post("/preview", requireFreshAuth, admin, parseWorkbook, (req, res) => {
     res.json(previewSampleImport(parseInput(sampleImportWorkbookSchema, req.body)));
   });
-  router.post("/confirm", requireAuth, admin, parseWorkbook, asyncHandler(async (req, res) => {
+  router.post("/confirm", requireFreshAuth, admin, parseWorkbook, asyncHandler(async (req, res) => {
     const { requestKey, workbook } = parseInput(sampleImportConfirmSchema, req.body);
     const result = await confirmSampleImport(prisma, req.appUser!.id, requestKey, workbook);
     res.status(result.replayed ? 200 : 201).json(result);

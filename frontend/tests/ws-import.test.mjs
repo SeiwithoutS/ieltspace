@@ -180,6 +180,9 @@ test("testTargetIssue: Test có sẵn hoặc Test kế tiếp thì hợp lệ", 
   assert.equal(testTargetIssue(4, 3), null);
   assert.match(testTargetIssue(5, 3), /thiếu Test 4/);
   assert.equal(testTargetIssue(1, 0), null);
+  assert.equal(testTargetIssue(2, [1, 3]), null);
+  assert.equal(testTargetIssue(3, [1, 3]), null);
+  assert.match(testTargetIssue(4, [1, 3]), /thiếu Test 2/);
 });
 
 test("toWritingContent giữ ảnh Task 1; dạng bài, chủ đề để trống thì giữ của bản nháp cũ", () => {

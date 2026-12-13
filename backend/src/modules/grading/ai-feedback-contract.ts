@@ -15,7 +15,16 @@ export type SpeakingTranscripts = z.infer<typeof speakingTranscriptsSchema>;
 const transcripts = speakingTranscriptsSchema.optional();
 const sectionNumber = z.number().int().min(1).max(3);
 const writingCriteria = ['TASK_ACHIEVEMENT', 'TASK_RESPONSE', 'COHERENCE_COHESION', 'LEXICAL_RESOURCE', 'GRAMMATICAL_RANGE_ACCURACY'] as const;
-const speakingCriteria = ['FLUENCY_COHERENCE', 'LEXICAL_RESOURCE', 'GRAMMATICAL_RANGE_ACCURACY', 'PRONUNCIATION'] as const;
+const transcriptScores = ['LEXICAL_RESOURCE', 'GRAMMATICAL_RANGE_ACCURACY'] as const;
+const speakingCriteria = ['FLUENCY_COHERENCE', ...transcriptScores, 'PRONUNCIATION'] as const;
+
+export function isTranscriptScore(code: CriterionCode) {
+  return transcriptScores.some(expected => expected === code);
+}
+
+export function hasTranscriptScores(criteria: readonly AiFeedbackCriterion[]) {
+  return transcriptScores.every(code => criteria.some(item => item.code === code && typeof item.score === 'number'));
+}
 
 const evidence = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('WRITING_QUOTE'), sectionNumber, quote: text }).strict(),
@@ -63,6 +72,13 @@ const base = z.object({
   scope: z.object({ kind: z.enum(['FULL_SKILL', 'SECTION']), sections: z.array(sectionNumber).min(1).max(3) }).strict(),
 });
 const job = base.extend({ jobId: id, updatedAt: time });
+const retainedScores = z.object({
+  overallBand: band,
+  groups: z.array(z.object({
+    sectionNumber: sectionNumber.nullable(), band,
+    criteria: z.array(aiFeedbackCriterionSchema.pick({ code: true, score: true })).max(4),
+  }).strict()).max(3),
+}).strict();
 const activeJob = job.extend({ previousTranscript: z.object({ result, transcripts }).strict().optional() });
 
 export const aiFeedbackResponseSchema = z.discriminatedUnion('status', [
@@ -72,7 +88,7 @@ export const aiFeedbackResponseSchema = z.discriminatedUnion('status', [
   activeJob.extend({ status: z.literal('RETRY_SCHEDULED'), reason: z.enum(['QUOTA_LIMIT', 'TEMPORARY_UNAVAILABLE']), retryAt: time, transcripts }).strict(),
   activeJob.extend({ status: z.literal('FAILED'), reason: z.enum(['TEMPORARY_UNAVAILABLE', 'INPUT_UNAVAILABLE', 'INVALID_PROVIDER_RESPONSE',
     'BUDGET_EXHAUSTED', 'PROVIDER_UNAVAILABLE', 'QUOTA_LIMIT']), retryable: z.boolean(), transcripts }).strict(),
-  job.extend({ status: z.literal('EXPIRED') }).strict(),
+  job.extend({ status: z.literal('EXPIRED'), retainedScores: retainedScores.optional() }).strict(),
   job.extend({ status: z.literal('COMPLETED'), result: result.nullable(), transcripts }).strict(),
   activeJob.extend({ status: z.literal('INSUFFICIENT_EVIDENCE'), result: result.nullable(), transcripts }).strict(),
 ]).superRefine((response, ctx) => {

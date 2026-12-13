@@ -194,7 +194,7 @@ export default function TeacherGrade({ requestId }: { requestId?: string }) {
                       </div>}
                       <div style={muted} role={error ? "alert" : "status"}>
                         {error || (busy ? "Đang lưu phiếu chấm…" : published ? "Phiếu đã công bố." :
-                          "Nháp chỉ Giáo viên được giao xem được. Sau khi công bố, bài được lưu thêm 14 ngày.")}
+                          "Nháp chỉ Giáo viên được giao xem được. Bài được lưu 30 ngày từ lúc công bố.")}
                       </div>
                     </div>
                   </div>

@@ -7,7 +7,7 @@ import { HttpError } from '../../utils/http.js';
 const fields = { fullName: z.string().trim().min(2).max(100), email: z.string().trim().toLowerCase().email().max(254) };
 export const staffAccount = z.discriminatedUnion('role', [
   z.object({ ...fields, role: z.literal('ADMIN') }).strict(),
-  z.object({ ...fields, role: z.literal('TEACHER'), writing: z.boolean(), speaking: z.boolean(), maxPending: z.number().int().min(1).max(50) }).strict(),
+  z.object({ ...fields, role: z.literal('TEACHER'), writing: z.boolean(), speaking: z.boolean(), maxPending: z.number().int().min(1).max(50).default(10) }).strict(),
 ]).refine(input => input.role === 'ADMIN' || input.writing || input.speaking, 'Giáo viên cần ít nhất một quyền chấm.');
 
 async function emailExists(email: string) {

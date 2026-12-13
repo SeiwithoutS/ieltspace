@@ -27,6 +27,7 @@ import {
 import { recordingErrorMessage } from "../../lib/attempts/recording-download";
 import {
 	aiBandView,
+	savedAiScores,
 	partialBandLabel,
 	pickBandView,
 	teacherBandView,
@@ -180,7 +181,7 @@ function ResultWSBody({
 	const canSendTeacher =
 		hasContent && (data.status === null || data.status === "CANCELLED");
 
-	const result = main.job && "result" in main.job ? main.job.result : null;
+	const result = savedAiScores(main.job, feedback.legacyAudio);
 	const bandView = useMemo(
 		() =>
 			pickBandView(

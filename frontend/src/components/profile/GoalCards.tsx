@@ -76,8 +76,6 @@ function GoalCard(props: CardProps) {
 }
 
 export default function GoalCards({ progress, children }: { progress: Progress; children?: ReactNode }) {
-  // Giá trị vừa lưu giữ tại chỗ để giao diện không nhấp nháy khi hook tải lại dữ liệu.
-  const [local, setLocal] = useState<GoalValues | null | undefined>(undefined);
   const [editing, setEditing] = useState<Field | null>(null);
   const [draft, setDraft] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -86,8 +84,8 @@ export default function GoalCards({ progress, children }: { progress: Progress; 
   const bandEditRef = useRef<HTMLButtonElement>(null);
   const sessionsEditRef = useRef<HTMLButtonElement>(null);
 
-  const goal = local !== undefined ? local : progress.data?.goal ?? null;
-  const loading = local === undefined && !progress.data && !progress.error;
+  const goal = progress.data?.goal ?? null;
+  const loading = !progress.data && !progress.error;
   const overall = goal?.overall ?? null;
   const sessions = goal?.dailySessions ?? null;
 
@@ -121,11 +119,10 @@ export default function GoalCards({ progress, children }: { progress: Progress; 
         dailySessions: editing === 'dailySessions' ? draft : sessions ?? 1,
         listening: null, reading: null, writing: null, speaking: null,
       };
-      const data = await saveStudyGoal(values);
-      setLocal(data.current ?? values);
+      const data = await saveStudyGoal(values, editing);
+      progress.updateGoal(data.current ?? values);
       closeEditor(editing);
       setMessage('Đã lưu mục tiêu học tập.');
-      progress.reload();
     } catch (cause) {
       setError(cause instanceof Error && cause.message ? cause.message : 'Chưa lưu được mục tiêu.');
     } finally { setBusy(false); }
@@ -138,10 +135,10 @@ export default function GoalCards({ progress, children }: { progress: Progress; 
     <h2 id="learner-goals-title" tabIndex={-1}>Mục tiêu học tập</h2>
     <p className="learner-study-muted">Điểm trung bình theo kỹ năng được theo dõi tự động, bạn chỉ cần đặt band mục tiêu tổng và số phiên học mỗi ngày.</p>
     {loading && <p role="status" className="learner-study-muted">Đang tải mục tiêu…</p>}
-    {progress.error && local === undefined && <div role="alert" className="learner-goal-error">{progress.error}{' '}
+    {progress.error && <div role="alert" className="learner-goal-error">{progress.error}{' '}
       <button type="button" className="learner-study-button" onClick={progress.retry}>Thử lại</button>
     </div>}
-    {!loading && !(progress.error && local === undefined) && <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, marginTop: 18 }}>
+    {!loading && !progress.error && <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, marginTop: 18 }}>
       <GoalCard title="Band mục tiêu tổng" editLabel="Chỉnh sửa band mục tiêu tổng" hasValue={overall !== null}
         display={overall !== null ? formatBand(overall) : 'Chưa đặt'} editing={bandEditing} busy={busy}
         draftText={formatBand(draft)} minusLabel="Giảm 0,5" plusLabel="Tăng 0,5" canMinus={draft > 0} canPlus={draft < 9}

@@ -31,6 +31,7 @@ const goalSchema = z.object({
   overall: band, listening: optionalBand, reading: optionalBand, writing: optionalBand, speaking: optionalBand,
   dailySessions: z.number().int().min(1).max(2147483647),
 }).strict();
+const goalRequest = goalSchema.extend({ editedField: z.enum(['overall', 'dailySessions']).optional() });
 type Goal = z.infer<typeof goalSchema> & { id: string; effectiveFrom: Date };
 const goalColumns = Prisma.sql`id, effective_from AS "effectiveFrom", overall_target::float8 AS overall,
   listening_target::float8 AS listening, reading_target::float8 AS reading,
@@ -86,10 +87,10 @@ export function createLearnerStudyRouter(db: typeof prisma = prisma) {
   }));
 
   learnerStudyRouter.post('/goals', asyncHandler(async (req, res) => {
-    const input = goalSchema.safeParse(req.body);
+    const input = goalRequest.safeParse(req.body);
     if (!input.success) throw new HttpError(400, 'INVALID_GOAL', 'Band phải từ 0 đến 9 theo bước 0,5. Số phiên mỗi ngày phải là số nguyên dương.');
     const userId = req.appUser!.id;
-    const { overall, listening, reading, writing, speaking, dailySessions } = input.data;
+    const { editedField, ...values } = input.data;
     const result = await db.$transaction(async tx => {
       const [owner] = await tx.$queryRaw`SELECT id FROM public.users WHERE id = ${userId}::uuid
         AND role = 'LEARNER' AND status = 'ACTIVE' FOR UPDATE` as { id: string }[];
@@ -98,7 +99,11 @@ export function createLearnerStudyRouter(db: typeof prisma = prisma) {
         WHERE user_id = ${userId}::uuid AND effective_from <= statement_timestamp()
         ORDER BY effective_from DESC, id DESC LIMIT 20`;
       const current = history[0];
-      if (current && Object.entries(input.data).every(([key, value]) => current[key as keyof Goal] === value)) {
+      // Đọc trường không chỉnh sửa từ phiên bản mới nhất sau khi đã khóa người học.
+      if (current && editedField === 'overall') values.dailySessions = current.dailySessions;
+      if (current && editedField === 'dailySessions') values.overall = current.overall;
+      const { overall, listening, reading, writing, speaking, dailySessions } = values;
+      if (current && Object.entries(values).every(([key, value]) => current[key as keyof Goal] === value)) {
         return { current, history };
       }
       const [next] = await tx.$queryRaw<Goal[]>`INSERT INTO public.study_goals

@@ -1,10 +1,10 @@
 # Hợp đồng phản hồi AI Writing/Speaking v1
 
-Ngày 06/12/2026 · AI-WS-01 và AI-WS-02. Hợp đồng có schema kiểm được và bộ mẫu nội bộ. API lưu job và kiểm chủ bài chỉ được bật theo cấu hình lượt mẫu ngoài production. [Schema Zod](../../backend/src/modules/grading/ai-feedback-contract.ts) · [Mẫu phản hồi](../../backend/tests/fixtures/ai-feedback.mjs).
+Ngày 06/12/2026 · AI-WS-01 và AI-WS-02. Hợp đồng có schema kiểm được và bộ mẫu nội bộ. API kiểm tra chủ bài và trạng thái lượt kỹ năng trước khi trả kết quả. [Schema Zod](../../backend/src/modules/grading/ai-feedback-contract.ts) · [Mẫu phản hồi](../../backend/tests/fixtures/ai-feedback.mjs).
 
 ## Dữ liệu trả về
 
-`GET /learner/skill-attempts/:id/ai-feedback` trả đối tượng có `schemaVersion: 1`, `skillAttemptId` và các trường sau. `POST` trả trạng thái job mới được tiếp nhận hoặc job hiện có cùng yêu cầu. Backend xác định kỹ năng và phạm vi từ bài của chủ lượt. [API lưu job thử nội bộ](../API.md#lưu-yêu-cầu-và-kết-quả-chấm-ai-ws-thử-nội-bộ).
+`GET /learner/skill-attempts/:id/ai-feedback` trả đối tượng có `schemaVersion: 1`, `skillAttemptId` và các trường sau. `POST` trả trạng thái job mới được tiếp nhận hoặc job hiện có cùng yêu cầu. Backend xác định kỹ năng và phạm vi từ bài của chủ lượt. [API lưu yêu cầu và kết quả](../API.md#lưu-yêu-cầu-và-kết-quả-chấm-ai-ws).
 
 | Trường | Ý nghĩa |
 |---|---|
@@ -13,7 +13,8 @@ Ngày 06/12/2026 · AI-WS-01 và AI-WS-02. Hợp đồng có schema kiểm đư�
 | `scope` | `{ kind, sections }`. `kind` là `FULL_SKILL` hoặc `SECTION`. `sections` tăng dần, đánh số từ 1. Đủ `[1, 2]` với Writing hoặc `[1, 2, 3]` với Speaking mới là `FULL_SKILL`. Phạm vi mô tả phần được chọn, có thể rộng hơn phần có đủ bằng chứng để chấm. |
 | `jobId`, `updatedAt` | Mã job và thời điểm trạng thái đổi theo UTC. `NOT_REQUESTED` có `jobId: null` và bỏ `updatedAt`. |
 | `status` | `NOT_REQUESTED`, `QUEUED`, `PROCESSING`, `RETRY_SCHEDULED`, `COMPLETED`, `INSUFFICIENT_EVIDENCE`, `FAILED` hoặc `EXPIRED`. |
-| `result` | Có ở `COMPLETED` và `INSUFFICIENT_EVIDENCE`. Ca thứ hai có thể trả `null` hoặc phần nhận xét còn căn cứ. `SPEAKING_RETRANSCRIPTION` trả `null` ở cả hai trạng thái và đưa nội dung vào `transcripts`. `EXPIRED` chỉ trả metadata job. |
+| `result` | Có ở `COMPLETED` và `INSUFFICIENT_EVIDENCE`. Ca thứ hai có thể trả `null` hoặc phần nhận xét còn căn cứ. `SPEAKING_RETRANSCRIPTION` trả `null` ở cả hai trạng thái và đưa nội dung vào `transcripts`. `EXPIRED` bỏ `result`, `transcripts` và `previousTranscript`. |
+| `retainedScores` | Chỉ có thể xuất hiện khi `EXPIRED` và còn điểm được phép giữ. Gồm `overallBand` và `groups` với `sectionNumber`, `band`, `criteria` chỉ chứa `code`, `score`. Điểm chưa có vẫn là `null`. Không trả nội dung bài hay nhận xét. |
 | `transcripts` | Nguồn và trạng thái theo câu Speaking. Job `SPEAKING_TRANSCRIPT` mới trả thêm `text` và `revision` cho dòng `FINAL`. Bản chép lời có thể xuất hiện từ khi đang chấm và giữ lại nếu thử lại hoặc thất bại. |
 | `previousTranscript` | Nhận xét bản chép lời và nguồn theo câu đã lưu trong một số job `SPEAKING_AUDIO` cũ. |
 | `result.azureAudio` | Dùng cho `SPEAKING_AZURE`. Mỗi mục `clips` có mã câu, revision, mốc nghe và hai số `pronunciation`, `fluency` trên thang 100. `overallBand` là `null`, `groups` rỗng. |

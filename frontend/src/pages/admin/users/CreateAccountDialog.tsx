@@ -3,7 +3,7 @@ import { styleOf } from '../../../lib/shared/styles';
 import { createStaffAccount, type StaffAccountInput, type StaffCredentials } from '../../../lib/admin-users/api';
 import AccountDialog from './AccountDialog';
 import { Button } from '../../../components/shared/ui';
-import { CloseIcon, closeButton, directoryField, directoryMuted } from './userDirectoryUi';
+import { CloseIcon, closeButton, defaultTeacherMaxPending, directoryField, directoryMuted } from './userDirectoryUi';
 
 const checkboxLabel = 'display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px; border-radius: 10px; border: 1.5px solid #D6D4D0; font-size: 14px; font-weight: 600; cursor: pointer';
 
@@ -131,7 +131,7 @@ export default function CreateAccountDialog({ onClose, onChanged }: { onClose: (
         </div>
         {teacher && <label className="flex min-w-0 flex-col gap-1.5 text-[13px] font-semibold">
           Giới hạn bài chưa chấm
-          <input name="limit" type="number" min={1} max={50} defaultValue={10} required disabled={busy} className={directoryField} />
+          <input name="limit" type="number" min={1} max={50} defaultValue={defaultTeacherMaxPending} required disabled={busy} className={directoryField} />
         </label>}
       </div>
       {teacher && <fieldset disabled={busy} className="m-0 min-w-0 border-0 p-0">

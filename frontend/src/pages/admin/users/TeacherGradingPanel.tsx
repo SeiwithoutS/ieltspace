@@ -2,11 +2,12 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Button, ConfirmDialog, Icon, controlClass } from '../../../components/shared/ui';
 import { cancelTeacherWork, formatGradingDate, getTeacherWork, gradingSkillName, saveTeacherPermission,
   type QueueItem, type TeacherLoad } from '../../../lib/grading/grading';
+import { defaultTeacherMaxPending } from './userDirectoryUi';
 
 function PermissionForm({ item, onSaved }: { item: TeacherLoad; onSaved: (message: string) => void }) {
   const [canGrade, setCanGrade] = useState(item.status === 'ACTIVE');
   const [accepting, setAccepting] = useState(item.accepting);
-  const [limit, setLimit] = useState(String(item.maxPending ?? 5));
+  const [limit, setLimit] = useState(String(item.maxPending ?? defaultTeacherMaxPending));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   async function save(event: FormEvent) {

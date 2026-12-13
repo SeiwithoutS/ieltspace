@@ -27,8 +27,13 @@ test('band ngoài 0..9 bị bỏ qua', () => {
 });
 
 test('chỉ gồm kỹ năng có ít nhất 1 bài; Writing/Speaking chưa công bố (không có band) thì vắng mặt', () => {
-  const result = buildBandAverages({ LISTENING: [6, 5], READING: [7], WRITING: [], OTHER: [9] });
+  const result = buildBandAverages({
+    LISTENING: { recent: [6, 5], count: 3, total: 19 },
+    READING: { recent: [7], count: 1, total: 7 },
+    WRITING: { recent: [], count: 0, total: 0 },
+    OTHER: { recent: [9], count: 1, total: 9 },
+  });
   assert.deepEqual(Object.keys(result).sort(), ['LISTENING', 'READING']);
-  assert.equal(result.LISTENING.previous, 5);
+  assert.deepEqual(result.LISTENING, { average: 6.33, count: 3, latest: 6, previous: 5 });
   assert.equal(result.READING.previous, null);
 });

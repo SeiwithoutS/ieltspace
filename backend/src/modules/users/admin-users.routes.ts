@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { ownedAvatarReference, signAvatar } from '../../integrations/storage/avatar-storage.js';
 import { prisma } from '../../lib/prisma.js';
 import { createPrivilegedSupabaseClient } from '../../lib/supabase.js';
-import { requireAuth, requireRole } from '../../middleware/auth.js';
+import { requireFreshAuth, requireRole } from '../../middleware/auth.js';
 import { asyncHandler, HttpError } from '../../utils/http.js';
 import { listAccountAudit, listLoginHistory } from './account-history.js';
 import { accountAction, retryAccountDeletion, updateAccount } from './account-actions.js';
@@ -100,7 +100,7 @@ export const adminUsersRouter = Router();
 adminUsersRouter.use((_req, res, next) => {
   res.set('Cache-Control', 'private, no-store');
   next();
-}, requireAuth, requireRole('ADMIN'));
+}, requireFreshAuth, requireRole('ADMIN'));
 
 adminUsersRouter.get('/', asyncHandler(async (req, res) => {
   const query = listQuery.safeParse(req.query);

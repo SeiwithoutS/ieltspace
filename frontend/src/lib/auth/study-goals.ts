@@ -16,6 +16,6 @@ export function getStudyGoals() {
   return apiFetch<GoalHistory>('/learner/goals');
 }
 
-export function saveStudyGoal(values: GoalValues) {
-  return apiFetch<GoalHistory>('/learner/goals', { method: 'POST', json: values });
+export function saveStudyGoal(values: GoalValues, editedField?: 'overall' | 'dailySessions') {
+  return apiFetch<GoalHistory>('/learner/goals', { method: 'POST', json: { ...values, editedField } });
 }

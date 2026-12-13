@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import PageLink from '../navigation/PageLink';
 import { skillNames, type DashboardRange, type LearnerDashboard, type LearnerSkill } from '../../lib/learner/study-overview';
 import { activityScale, goalHitDays, skillTheme } from '../../lib/learner/profile-metrics';
@@ -18,6 +19,7 @@ type ActivityPanelProps = {
 };
 
 export default function ActivityPanel({ data, days, onDaysChange, goalSessions }: ActivityPanelProps) {
+  const [activeDay, setActiveDay] = useState<string | null>(null);
   const list = data.days;
   const last = list.length - 1;
   const goal = typeof goalSessions === 'number' && goalSessions > 0 ? goalSessions : null;
@@ -49,30 +51,39 @@ export default function ActivityPanel({ data, days, onDaysChange, goalSessions }
         <span><i className="pf-swatch" data-s="flashcards" aria-hidden="true" />Phiên Flashcard <strong style={{ color: 'var(--attempt-text-2e6a48, #2e6a48)' }}>{numbers.format(totalFlash)}</strong></span>
         {goal !== null && <span><i className="pf-dash" aria-hidden="true" />Mục tiêu {numbers.format(goal)} phiên/ngày · đạt <strong style={{ color: '#c2570c' }}>{hit}/{list.length}</strong> ngày</span>}
       </div>
-      <div className="pf-chart" aria-hidden="true">
-        <div className="pf-yaxis">{scale.ticks.map(tick => <span key={tick}>{numbers.format(tick)}</span>)}</div>
+      <div className="pf-chart" role="group" aria-label="Hoạt động từng ngày">
+        <div className="pf-yaxis" aria-hidden="true">{scale.ticks.map(tick => <span key={tick}>{numbers.format(tick)}</span>)}</div>
         <div className="pf-plot">
           <div className="pf-bars">
             {list.map((entry, index) => {
               const edge = (index + 0.5) / list.length;
-              const pos = edge < 0.15 ? 'start' : edge > 0.85 ? 'end' : 'mid';
+              const pos = edge < 0.25 ? 'start' : edge > 0.75 ? 'end' : 'mid';
               const total = entry.practice + entry.flashcards;
-              return <div key={entry.date} className="pf-bar">
-                <div className="pf-tip" role="tooltip" data-pos={pos}>
-                  <div style={{ fontWeight: 700 }}>{displayDate(entry.date)}</div>
-                  <div>Bài hoàn thành: <b>{numbers.format(entry.practice)}</b></div>
-                  <div>Phiên Flashcard: <b>{numbers.format(entry.flashcards)}</b></div>
-                  <div>Tổng: <b>{numbers.format(total)}</b>{goal !== null && <> / mục tiêu {numbers.format(goal)}</>}</div>
-                </div>
-                <div className="pf-bar-stack" style={{ padding: `0 ${pad}px` }}>
-                  {entry.flashcards > 0 && <div className="pf-bar-flash" style={{ height: pct(entry.flashcards) }} />}
-                  {entry.practice > 0 && <div className="pf-bar-prac" style={{ height: pct(entry.practice) }} />}
-                </div>
-              </div>;
+              const label = 'Ngày ' + displayDate(entry.date) + '/' + entry.date.slice(0, 4)
+                + ', Bài hoàn thành ' + entry.practice + ', Phiên Flashcard ' + entry.flashcards
+                + ', Tổng ' + total + (goal === null ? '' : ', mục tiêu ' + goal);
+              return <button type="button" key={entry.date} className="pf-bar" aria-label={label}
+                data-active={activeDay === entry.date}
+                onPointerEnter={event => { if (event.pointerType === 'mouse') setActiveDay(entry.date); }}
+                onPointerLeave={event => { if (event.pointerType === 'mouse') setActiveDay(null); }}
+                onFocus={() => setActiveDay(entry.date)} onBlur={() => setActiveDay(null)}
+                onClick={event => { event.currentTarget.focus(); setActiveDay(entry.date); }}
+                onKeyDown={event => { if (event.key === 'Escape') setActiveDay(null); }}>
+                <span className="pf-tip" aria-hidden="true" data-pos={pos}>
+                  <span style={{ fontWeight: 700 }}>{displayDate(entry.date)}</span>
+                  <span>Bài hoàn thành: <b>{numbers.format(entry.practice)}</b></span>
+                  <span>Phiên Flashcard: <b>{numbers.format(entry.flashcards)}</b></span>
+                  <span>Tổng: <b>{numbers.format(total)}</b>{goal !== null && <> / mục tiêu {numbers.format(goal)}</>}</span>
+                </span>
+                <span className="pf-bar-stack" style={{ padding: `0 ${pad}px` }}>
+                  {entry.flashcards > 0 && <span className="pf-bar-flash" style={{ height: pct(entry.flashcards) }} />}
+                  {entry.practice > 0 && <span className="pf-bar-prac" style={{ height: pct(entry.practice) }} />}
+                </span>
+              </button>;
             })}
           </div>
           {goal !== null && <div className="pf-goal" style={{ bottom: pct(goal) }} />}
-          {labelIndices.map(index => <span key={index} className="pf-xlabel" style={{ left: `${(index + 0.5) / list.length * 100}%` }}>{displayDate(list[index].date)}</span>)}
+          {labelIndices.map(index => <span key={index} className="pf-xlabel" aria-hidden="true" style={{ left: `${(index + 0.5) / list.length * 100}%` }}>{displayDate(list[index].date)}</span>)}
         </div>
       </div>
     </> : <p className="learner-study-empty" style={{ marginTop: 16 }}>Chưa có hoạt động trong khoảng thời gian này.</p>}

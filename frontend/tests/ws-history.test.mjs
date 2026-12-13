@@ -80,6 +80,22 @@ test("ánh xạ trạng thái Speaking", () => {
   assert.ok(expiredPublished.menu.filter(m => m.kind !== "open").every(m => m.disabledReason));
 });
 
+test("Writing có điểm AI hiện kết quả và giữ trạng thái yêu cầu giáo viên", () => {
+  const ai = { skill: "WRITING", bandSource: "AI", band: 7, contentStatus: "AVAILABLE", grading: { status: null } };
+  for (const contentStatus of ["AVAILABLE", "EXPIRED"]) {
+    const view = describeWsRow({ ...ai, contentStatus });
+    assert.equal(view.status, "Đã có kết quả");
+    assert.equal(view.primary.kind, "view");
+    assert.equal(!!view.menu[1].disabledReason, contentStatus === "EXPIRED");
+  }
+  assert.equal(describeWsRow({ ...ai, band: 0 }).outcome, "published");
+  assert.equal(describeWsRow({ ...ai, band: null }).outcome, "saved");
+  assert.equal(describeWsRow({ ...ai, skill: "SPEAKING" }).outcome, "saved");
+  for (const [status, outcome] of [["WAITING_ASSIGNMENT", "waiting"], ["ASSIGNED", "assigned"], ["CANCELLED", "cancelled"]]) {
+    assert.equal(describeWsRow({ ...ai, grading: { status } }).outcome, outcome);
+  }
+});
+
 test("API cũ chưa trả trường mới thì suy giảm êm", () => {
   assert.equal(describeWsRow({ skill: "WRITING", band: null }).outcome, "saved");
   assert.equal(describeWsRow({ skill: "WRITING", band: 6 }).outcome, "published");

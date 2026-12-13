@@ -115,12 +115,24 @@ export function useStudyResults({ kind, skill, group, limit }: ResultFilters) {
 
 const progressChangedEvent = 'ielts:learner-progress-changed';
 
+let pendingProgress: { userId: string; request: Promise<LearningProgress> } | undefined;
+
+function readProgress(userId: string) {
+  if (pendingProgress?.userId === userId) return pendingProgress.request;
+  const request = apiFetch<LearningProgress>('/learner/progress').finally(() => {
+    if (pendingProgress?.request === request) pendingProgress = undefined;
+  });
+  pendingProgress = { userId, request };
+  return request;
+}
+
 export function notifyLearningProgressChanged() {
+  pendingProgress = undefined;
   window.dispatchEvent(new Event(progressChangedEvent));
 }
 
 export function useLearningProgress(userId: string) {
-  const [state, setState] = useState<{ data: LearningProgress | null; error: string }>({ data: null, error: '' });
+  const [state, setState] = useState<{ userId: string; data: LearningProgress | null; error: string }>({ userId, data: null, error: '' });
   const [revision, setRevision] = useState(0);
   const readVersion = useRef(0);
   const scheduleNext = useRef<(data: LearningProgress) => void>();
@@ -144,12 +156,12 @@ export function useLearningProgress(userId: string) {
       pending = true;
       const version = ++readVersion.current;
       try {
-        const data = await apiFetch<LearningProgress>('/learner/progress');
+        const data = await readProgress(userId);
         if (!active || version !== readVersion.current) return;
-        setState({ data, error: '' });
+        setState({ userId, data, error: '' });
         schedule(data);
       } catch {
-        if (active && version === readVersion.current) setState({ data: null, error: 'Chưa tải được tiến độ học.' });
+        if (active && version === readVersion.current) setState({ userId, data: null, error: 'Chưa tải được tiến độ học.' });
       } finally { pending = false; }
     }
     function schedule(data: LearningProgress) {
@@ -175,10 +187,21 @@ export function useLearningProgress(userId: string) {
   async function checkIn() {
     const data = await apiFetch<LearningProgress>('/learner/check-in', { method: 'POST', json: { ownerId: userId } });
     readVersion.current++;
-    setState({ data, error: '' });
+    if (pendingProgress?.userId === userId) pendingProgress = undefined;
+    setState({ userId, data, error: '' });
     scheduleNext.current?.(data);
     window.dispatchEvent(new CustomEvent(progressChangedEvent, { detail: instanceId.current }));
   }
 
-  return { ...state, checkIn, reload: () => setRevision(value => value + 1), retry: () => { setState({ data: null, error: '' }); setRevision(value => value + 1); } };
+  function updateGoal(goal: GoalValues) {
+    readVersion.current++;
+    setState(current => current.userId === userId && current.data ? {
+      userId, data: { ...current.data, goal, todayGoalSessions: goal.dailySessions }, error: '',
+    } : current);
+    notifyLearningProgressChanged();
+  }
+
+  const visible = userId && state.userId === userId ? state : { data: null, error: '' };
+  return { data: visible.data, error: visible.error, checkIn, updateGoal, reload: () => setRevision(value => value + 1),
+    retry: () => { setState({ userId, data: null, error: '' }); setRevision(value => value + 1); } };
 }

@@ -527,7 +527,7 @@ export default function Main({ accent }: { accent?: string }) {
                   "font-size: 40px; font-weight: 700; line-height: 1.1; font-family: 'IBM Plex Serif', Georgia, serif; letter-spacing: -0.015em",
                 )}
               >
-                {"14 ngày"}
+                {"30 ngày"}
               </div>
               <div
                 style={styleOf(
@@ -703,7 +703,7 @@ export default function Main({ accent }: { accent?: string }) {
               )}
             >
               {
-                "Bài Writing và Speaking được giữ 14 ngày từ lúc hoàn thành, hoặc 14 ngày từ lúc công bố kết quả nếu đã gửi chấm. Điểm và nhận xét luôn được giữ."
+                "Bài Writing và Speaking được lưu 30 ngày từ khi hoàn thành. Khi gửi giáo viên chấm, bài được tạm giữ và lưu tiếp 30 ngày từ lúc công bố điểm. Sau đó, bạn vẫn xem được điểm và nhận xét của giáo viên."
               }
             </div>
           </details>

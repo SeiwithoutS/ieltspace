@@ -7,7 +7,7 @@ Trình duyệt chạy React 18 và Vite 5. Backend là một dịch vụ Node.js
 | Vị trí | Trách nhiệm hiện tại hoặc dự kiến |
 |---|---|
 | `frontend/src/main.tsx`, `app/` | Khởi động ứng dụng, chọn trang, điều hướng theo phiên và vai trò. |
-| `frontend/src/pages/`, `components/` | Màn hình theo nghiệp vụ và thành phần dùng lại. Hầu hết trang đã gọi API thật; còn dùng dữ liệu mẫu ở trang giới thiệu `Main.tsx` và các hộp nhập xlsx đề thi. |
+| `frontend/src/pages/`, `components/` | Màn hình theo nghiệp vụ và thành phần dùng lại. Trang Khách đọc nội dung công khai qua API. Hộp nhập đề kiểm tra XLSX trên trình duyệt rồi gửi nội dung và tệp kèm theo đến API quản lý. |
 | `frontend/src/lib/` | Logic theo tính năng trong `auth/`, `attempts/`, `exams/`, `notifications/`, `samples/` và `vocabulary/`. Client HTTP và các tiện ích dùng chung nằm trong `shared/`. |
 | `frontend/src/assets/`, `styles/` | Tài nguyên giao diện, gồm bảng màu tối ở `assets/theme/` và CSS dùng chung. |
 | `backend/src/app.ts`, `routes.ts` | CORS, cookie, JSON, mount Auth và health, sau cùng xử lý 404/lỗi. |
@@ -19,7 +19,7 @@ Trình duyệt chạy React 18 và Vite 5. Backend là một dịch vụ Node.js
 
 1. **Đăng nhập email.** Form gửi JSON đến Express. Supabase xác thực, backend tra hồ sơ hoạt động qua Prisma, trả access token và đặt cookie HttpOnly. Frontend giữ token trong bộ nhớ. Khi tải lại trang, frontend gửi cookie để khôi phục phiên.
 2. **Google.** Backend bắt đầu PKCE, trình duyệt chuyển đến nhà cung cấp. Callback backend đổi code, kiểm tra hồ sơ và đặt cookie. Frontend nhận chuyển hướng rồi gọi refresh. [Chi tiết hợp đồng](API.md).
-3. **Nạp đề theo thiết kế.** Quản lý gửi XLSX và asset. Module imports kiểm tra cấu trúc, tham chiếu, form và tệp. Service ghi các bảng đề trong một giao dịch vào bản nháp. Đường dẫn Storage lưu trong DB. Phát hành là thao tác riêng của exams.
+3. **Nạp đề.** Trình duyệt đọc XLSX và ghép tệp theo tên trong sheet Huong_dan. Module exams kiểm tra quyền quản lý, Test, kỹ năng, form và tệp rồi ghi nháp và biên nhận trong một giao dịch. Tệp đính kèm được ghi riêng vào Storage. Xem [hợp đồng nhập đề](API.md#nhập-xlsx-đề-thi-từ-chi-tiết-bộ-đề). Công khai đề là thao tác riêng.
 4. **Nộp và lấy bài theo thiết kế.** Backend xác định người dùng, phiên bản và thời hạn. L/R chấm trên máy chủ. W/S lưu nội dung và metadata. Khi tải, kiểm tra sở hữu/phân công và hạn còn lại rồi cấp quyền tải tạm. Storage dùng cho tệp âm thanh, ảnh và tệp xuất.
 5. **Xử lý nền theo thiết kế.** Cấp lượt tuần, xét phân công, hủy quá hạn, hoàn bonus, xóa nội dung hết hạn. Mỗi lần chạy lại kiểm tra trạng thái và khóa duy nhất. Thông báo dựa trên sự kiện đã ghi nhận. [Điều kiện giao dịch](BUSINESS_RULES.md).
 

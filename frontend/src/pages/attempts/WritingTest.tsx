@@ -586,7 +586,7 @@ class WritingRun extends React.Component<RunProps, AttemptState> {
                 </span>
                 <span>
                   {
-                    "Chọn Hoàn thành để lưu bài trong 14 ngày. Hoàn thành không tự gửi chấm và không dùng lượt; bạn chủ động gửi yêu cầu chấm sau."
+                    "Chọn Hoàn thành để lưu bài trong 30 ngày. Hoàn thành không tự gửi chấm và không dùng lượt; bạn chủ động gửi yêu cầu chấm sau."
                   }
                 </span>
               </div>

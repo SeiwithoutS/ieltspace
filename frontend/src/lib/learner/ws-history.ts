@@ -46,7 +46,7 @@ export function wsSectionsLabel(skill: 'Writing' | 'Speaking', sections?: number
   return `${skill === 'Writing' ? 'Task' : 'Part'} ${sections.join(', ')}`;
 }
 
-export function describeWsRow(item: Pick<StudyResult, 'skill' | 'band' | 'contentStatus' | 'contentExpiresAt' | 'grading' | 'published' | 'recordingCount'>): WsRowView {
+export function describeWsRow(item: Pick<StudyResult, 'skill' | 'band' | 'bandSource' | 'contentStatus' | 'contentExpiresAt' | 'grading' | 'published' | 'recordingCount'>): WsRowView {
   const content = item.contentStatus ?? null;
   const expired = content === 'EXPIRED' || content === 'DELETED';
   const grading = item.grading?.status ?? null;
@@ -56,6 +56,9 @@ export function describeWsRow(item: Pick<StudyResult, 'skill' | 'band' | 'conten
   const retention = retentionText(item);
   const view = action('view');
 
+  if (item.skill === 'WRITING' && item.bandSource === 'AI' && item.band !== null && !grading && !item.published) {
+    return { outcome: 'published', status: 'Đã có kết quả', retention, primary: view, menu };
+  }
   if (!known) {
     // API cũ chưa trả trạng thái: giữ cách suy ra theo band như trước.
     return item.band === null

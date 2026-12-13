@@ -28,7 +28,7 @@ test('SAMPLE-01 handlers and authorization guards against isolated PostgreSQL', 
   const { createSampleImportRouter } = await import('../dist/modules/samples/sample-import.routes.js');
   const { cleanupSampleMedia } = await import('../dist/modules/samples/sample-assets.service.js');
   const { startSampleMediaCleanupWorker } = await import('../dist/jobs/sample-media-cleanup.js');
-  const { requireAuth, requireRole } = await import('../dist/middleware/auth.js');
+  const { requireFreshAuth, requireRole } = await import('../dist/middleware/auth.js');
   const engine = new PGlite();
   try {
     const ddl = await readFile(new URL('../../docs/csdl/01_tao_cau_truc_moi.sql', import.meta.url), 'utf8');
@@ -74,8 +74,8 @@ test('SAMPLE-01 handlers and authorization guards against isolated PostgreSQL', 
     const admin = createSamplesAdminRouter(client);
     const publicRouter = createSamplesPublicRouter(client);
     const imports = createSampleImportRouter(client);
-    assert.ok(admin.stack.some(layer => layer.handle === requireAuth));
-    assert.ok(!publicRouter.stack.some(layer => layer.handle === requireAuth));
+    assert.ok(admin.stack.some(layer => layer.handle === requireFreshAuth));
+    assert.ok(!publicRouter.stack.some(layer => layer.handle === requireFreshAuth));
     const invoke = (handler, req) => new Promise((resolve, reject) => {
       const response = { code: 200, status(code) { this.code = code; return this; }, json(body) { resolve({ code: this.code, body }); } };
       handler(req, response, error => error ? reject(error) : resolve());
@@ -86,13 +86,13 @@ test('SAMPLE-01 handlers and authorization guards against isolated PostgreSQL', 
       return invoke(route.route.stack.at(-1).handle, { body: {}, query: {}, params: {}, appUser, ...options });
     };
     const errorIs = (code, status) => error => error.code === code && error.statusCode === status;
-    await assert.rejects(invoke(requireAuth, { headers: {} }), errorIs('UNAUTHENTICATED', 401));
+    await assert.rejects(invoke(requireFreshAuth, { headers: {} }), errorIs('UNAUTHENTICATED', 401));
     for (const role of ['LEARNER', 'TEACHER']) {
       await assert.rejects(invoke(requireRole('ADMIN'), { appUser: { role } }), errorIs('FORBIDDEN', 403));
     }
     for (const { route } of imports.stack) {
       const [auth, role, parser] = route.stack;
-      assert.equal(auth.handle, requireAuth);
+      assert.equal(auth.handle, requireFreshAuth);
       await assert.rejects(invoke(auth.handle, { headers: {} }), errorIs('UNAUTHENTICATED', 401));
       await assert.rejects(invoke(role.handle, { appUser: { role: 'LEARNER' } }), errorIs('FORBIDDEN', 403));
       const res = { set() {} };

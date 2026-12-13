@@ -9,6 +9,17 @@ Object.assign(process.env, {
 const { createGeminiSpeakingReviewer } = await import('../dist/integrations/ai/speaking-feedback.js');
 const { assessSpeakingTranscript } = await import('../dist/modules/attempts/speaking-feedback.service.js');
 
+test('Điểm bản chép lời phụ thuộc vào mã tiêu chí, kể cả khi đổi thứ tự', async () => {
+  const { hasTranscriptScores, isTranscriptScore } = await import('../dist/modules/grading/ai-feedback-contract.js');
+  const grammar = { code: 'GRAMMATICAL_RANGE_ACCURACY', score: 0 };
+  const lexical = { code: 'LEXICAL_RESOURCE', score: 7 };
+  const audio = { code: 'PRONUNCIATION', score: 8 };
+  assert.equal(hasTranscriptScores([grammar, lexical]), true);
+  assert.equal(hasTranscriptScores([lexical, audio, { ...grammar, score: null }]), false);
+  assert.equal(hasTranscriptScores([audio, lexical, lexical]), false);
+  assert.deepEqual([audio, lexical, grammar].filter(item => isTranscriptScore(item.code)), [lexical, grammar]);
+});
+
 const input = { part: 1, allowScores: false, answers: [
   { questionId: 'p1q0', prompt: 'Where is your hometown?', transcript: 'My hometown is a quiet coastal city.' },
 ] };

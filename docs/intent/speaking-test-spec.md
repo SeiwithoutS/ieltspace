@@ -76,7 +76,7 @@ Bổ sung theo review bước 5 (frontend):
 - `elapsedSeconds` gửi `complete` kẹp 0..24 giờ (`clampElapsed`); `complete` lỗi 4xx cố định (trừ 401/408/425/429) thì trang xác nhận dừng thử lại và báo, không lặp mãi.
 - `DELETE` trả 409 `ATTEMPT_ALREADY_COMPLETED`: coi là không xóa được, không báo lỗi, bỏ khỏi `pending-deletes`. `POST /skill-attempts` trả 409 `CLIENT_ATTEMPT_ID_CONFLICT`: sinh mã mới đúng một lần rồi tạo lại, lỗi lần hai là lỗi cố định.
 - "Số câu đã trả lời" chỉ đếm bản ghi `UPLOADED` (đã chốt) hoặc bản local trong phiên; ô số liệu viền 1.5px.
-Còn lại backend phải làm: giờ bắt đầu do máy chủ ghi (thay `startedAtEpoch` local), kiểm lại luật "mỗi câu ghi một lần" ở Thi thật, hạn lưu 14 ngày tính từ lúc hoàn thành (BR-CONTENT-001), danh sách chờ chấm cho Giáo viên.
+Còn lại backend phải làm: giờ bắt đầu do máy chủ ghi (thay `startedAtEpoch` local), kiểm lại luật "mỗi câu ghi một lần" ở Thi thật, hạn lưu 30 ngày tính từ lúc hoàn thành (BR-CONTENT-001), danh sách chờ chấm cho Giáo viên.
 
 ## 6. Việc đã làm và còn lại trong code
 - Đã gỡ giờ hard-code, đoạn lọc Part, thay nội dung tĩnh bằng luồng thật (xem mục 3, 4).

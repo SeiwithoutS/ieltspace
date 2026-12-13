@@ -17,10 +17,10 @@ const dateTime = new Intl.DateTimeFormat('vi-VN', {
   day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Ho_Chi_Minh',
 });
 const retentionRules = [
-  ['Bài chưa gửi chấm', '14 ngày từ lúc hoàn thành'],
+  ['Bài đã lưu hoặc chỉ chấm AI', '30 ngày từ lúc hoàn thành'],
   ['Đang chờ phân công hoặc chờ chấm', 'Tạm giữ, không xóa'],
   ['Yêu cầu bị hủy', 'Quay về hạn ban đầu'],
-  ['Đã có kết quả', '14 ngày từ lúc công bố'],
+  ['Giáo viên đã công bố điểm', '30 ngày từ lúc công bố'],
 ] as const;
 
 type HistoryRow = { id: string; title: string; band?: number | null; bandSource?: StudyResult['bandSource']; completedAt: string; skill: LearnerSkill; sections?: number[] | null;
@@ -163,7 +163,7 @@ export default function MyWS() {
         <dl className="ws-retention">
           {retentionRules.map(([status, duration]) => <div key={status}><dt>{status}</dt><dd>{duration}</dd></div>)}
         </dl>
-        <p className="learner-study-muted">Hết hạn thì bài viết, bản ghi âm bị xóa; điểm và nhận xét vẫn được giữ. Xem hay tải bài không gia hạn.</p>
+        <p className="learner-study-muted">Hết hạn, bạn vẫn xem được điểm và nhận xét của giáo viên. Bài viết, bản ghi âm và nhận xét chi tiết của AI chỉ xem được trong hạn lưu. Xem, tải hoặc chấm AI không gia hạn bài.</p>
       </section>
     </div>
 

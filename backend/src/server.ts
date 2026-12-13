@@ -2,9 +2,7 @@ import { app } from './app.js';
 import { env } from './config/env.js';
 import { env as settings } from './config.js';
 import { runNotificationDispatch } from './jobs/notification-dispatch.js';
-import { startAttemptCleanupWorker } from './jobs/attempt-cleanup.js';
-import { startSampleMediaCleanupWorker } from './jobs/sample-media-cleanup.js';
-import { startVocabularyImageCleanupWorker } from './jobs/vocabulary-image-cleanup.js';
+import { startContentCleanup } from './jobs/content-cleanup.js';
 import { runGradingDispatch } from './jobs/grading-dispatch.js';
 import { startCleanupWorker } from './jobs/cleanup-worker.js';
 import { startAiFeedbackWorker } from './jobs/ai-feedback-worker.js';
@@ -26,18 +24,14 @@ async function dispatch() {
 }
 let closing = false;
 let stopLrFinalization: ReturnType<typeof startCleanupWorker> | undefined;
-let stopAttemptCleanup: ReturnType<typeof startAttemptCleanupWorker> | undefined;
-let stopSampleMediaCleanup: ReturnType<typeof startSampleMediaCleanupWorker> | undefined;
-let stopVocabularyImageCleanup: ReturnType<typeof startVocabularyImageCleanupWorker> | undefined;
+let stopContentCleanup: ReturnType<typeof startContentCleanup> | undefined;
 let stopAiFeedback: ReturnType<typeof startAiFeedbackWorker>;
 const server = app.listen(env.port, () => {
   console.log(`Backend: http://localhost:${env.port}/api`);
   if (!closing) stopLrFinalization = startCleanupWorker(createLrSessions(prisma).finalizeExpired, 5_000, 'LR attempt finalization');
   if (settings.NOTIFICATION_WORKER_ENABLED) void dispatch();
   if (settings.GRADING_WORKER_ENABLED) grade();
-  if (settings.ATTEMPT_CLEANUP_WORKER_ENABLED && !closing) stopAttemptCleanup = startAttemptCleanupWorker();
-  if (settings.SAMPLE_MEDIA_CLEANUP_WORKER_ENABLED && !closing) stopSampleMediaCleanup = startSampleMediaCleanupWorker();
-  if (settings.VOCABULARY_IMAGE_CLEANUP_WORKER_ENABLED && !closing) stopVocabularyImageCleanup = startVocabularyImageCleanupWorker();
+  if (!closing) stopContentCleanup = startContentCleanup(settings);
   if (!closing) stopAiFeedback = startAiFeedbackWorker();
 });
 const dispatchTimer = settings.NOTIFICATION_WORKER_ENABLED ? setInterval(() => void dispatch(), 30_000).unref() : undefined;
@@ -49,7 +43,7 @@ const shutdown = () => {
   clearInterval(gradingTimer);
   server.close(() => {
     void Promise.allSettled([
-      stopLrFinalization?.(), stopAttemptCleanup?.(), stopSampleMediaCleanup?.(), stopVocabularyImageCleanup?.(), stopAiFeedback?.(), gradingDispatch,
+      stopLrFinalization?.(), stopContentCleanup?.(), stopAiFeedback?.(), gradingDispatch,
     ]).then(() => process.exit(0));
   });
   setTimeout(() => process.exit(1), 10_000).unref();

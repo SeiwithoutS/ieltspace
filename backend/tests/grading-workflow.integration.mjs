@@ -9,7 +9,7 @@ import { speaking } from './fixtures/ai-feedback.mjs';
 const pgModule = process.env.SAMPLE_TEST_PGLITE_MODULE;
 const day = 86_400_000;
 
-test('CREDIT-01, GRADE-01/02/03, SPK-11, USER-01, NOTIF-01 trên PostgreSQL cô lập', { skip: !pgModule, timeout: 45_000 }, async () => {
+test('CREDIT-01, GRADE-01/02/03, SPK-11, USER-01, NOTIF-01 trên PostgreSQL cô lập', { skip: !pgModule, timeout: 45_000 }, async t => {
   Object.assign(process.env, {
     NODE_ENV: 'test', FRONTEND_ORIGIN: 'http://localhost:3000', AUTH_EMAIL_REDIRECT_URL: 'http://localhost:3000/login',
     SUPABASE_URL: 'https://example.supabase.co', SUPABASE_PUBLISHABLE_KEY: 'test-key',
@@ -73,7 +73,7 @@ test('CREDIT-01, GRADE-01/02/03, SPK-11, USER-01, NOTIF-01 trên PostgreSQL cô 
         FROM generate_series(1,$3::int) number RETURNING id,order_no`, [id, sectionType, skill === 'WRITING' ? 2 : 3])).rows;
       slots[skill] = { id, sections };
     }
-    async function attempt(owner, { skill = 'WRITING', status = 'COMPLETED', content = 'ready', expiry = new Date(+now + 14 * day), scope = [1] } = {}) {
+    async function attempt(owner, { skill = 'WRITING', status = 'COMPLETED', content = 'ready', expiry = new Date(+now + 30 * day), scope = [1] } = {}) {
       const parent = (await db.query(`INSERT INTO public.attempts(user_id,exam_id,attempt_type,status,completed_at,selected_scope)
         VALUES ($1,$2,'FULL_SKILL',$3,$4,$5::jsonb) RETURNING id`, [owner, exam, status, now, JSON.stringify({ wsSections: scope })])).rows[0].id;
       const id = (await db.query(`INSERT INTO public.skill_attempts(attempt_id,exam_skill_id,status,completed_at,initial_expires_at,content_expires_at)
@@ -275,7 +275,7 @@ test('CREDIT-01, GRADE-01/02/03, SPK-11, USER-01, NOTIF-01 trên PostgreSQL cô 
     assert.equal((await listTeacherLoads(sql, teacher1)).items.find(load => load.skill === 'WRITING').status, 'REVOKED');
     assert.equal((await listTeacherLoads(sql, teacher1)).items.find(load => load.skill === 'WRITING').assigned, 0);
     const result = await reviews.learnerView(writer, writingId);
-    assert.equal(+result.expiresAt, +now + 14 * day);
+    assert.equal(+result.expiresAt, +now + 30 * day);
     assert.equal(result.review.generalComment, publishInput.generalComment);
     assert.equal(result.review.scores[0].comment, 'Mở rộng ví dụ');
     assert.equal((await db.query('SELECT band_score::float8 AS band FROM public.skill_attempts WHERE id=$1', [writingId])).rows[0].band, 7.5);
@@ -316,7 +316,9 @@ test('CREDIT-01, GRADE-01/02/03, SPK-11, USER-01, NOTIF-01 trên PostgreSQL cô 
     await assert.rejects(reviews.teacherAudio(teacher2, partialRequest, 'p3q0'), { statusCode: 404 });
     const partialScores = scoresFor(partial.rubric, group => group.number === 1 ? 6 : 7);
     assert.equal((await reviews.save(teacher1, partialRequest, { scores: partialScores, generalComment: 'Speaking Part 1 và 3' }, true)).overall, 6.5);
-    assert.equal((await createReviewService(sql, storage, () => new Date(+now + 15 * day))
+    const stillAvailable = createReviewService(sql, storage, () => new Date(+now + 15 * day));
+    assert.deepEqual((await stillAvailable.teacherView(teacher1, partialRequest)).speakingReference.transcripts, [restoredTranscript]);
+    assert.equal((await createReviewService(sql, storage, () => new Date(+now + 30 * day))
       .teacherView(teacher1, partialRequest)).speakingReference, undefined);
     assert.equal((await db.query('SELECT band_score FROM public.skill_attempts WHERE id=$1', [partialId])).rows[0].band_score, null);
     const realDate = (await db.query('SELECT now() AS current')).rows[0].current;
@@ -390,5 +392,73 @@ test('CREDIT-01, GRADE-01/02/03, SPK-11, USER-01, NOTIF-01 trên PostgreSQL cô 
     await reviews.save(teacher2, legacyRequest, { scores: scoresFor(legacy.rubric, () => 7), generalComment: 'Bài Writing cũ' }, true);
     assert.equal((await reviews.learnerView(legacyLearner, legacyId)).review.overall, 7);
     assert.equal((await db.query('SELECT band_score FROM public.skill_attempts WHERE id=$1', [legacyId])).rows[0].band_score, null);
+
+    const teacher = await user('GV nhận bài', 'TEACHER');
+    await db.exec('UPDATE public.teacher_permissions SET is_accepting=false');
+    await db.query("INSERT INTO public.teacher_permissions(teacher_id,skill,max_pending) VALUES ($1,'SPEAKING',0)", [teacher]);
+    await db.exec(await readFile(new URL('../../docs/csdl/40_teacher_pending_default.sql', import.meta.url), 'utf8'));
+    await db.query("INSERT INTO public.teacher_permissions(teacher_id,skill) VALUES ($1,'WRITING')", [teacher]);
+    const limits = await db.query('SELECT skill,max_pending FROM public.teacher_permissions WHERE teacher_id=$1 ORDER BY skill', [teacher]);
+    assert.deepEqual(limits.rows, [{ skill: 'SPEAKING', max_pending: 0 }, { skill: 'WRITING', max_pending: 10 }]);
+    const requests = [];
+    for (let i = 0; i < 11; i++) {
+      const student = await user('Học viên ' + i);
+      requests.push((await grading.submit(student, await attempt(student))).request.id);
+      assert.equal(await grading.assignNext(), i < 10);
+    }
+    const last = requests[10];
+    const assignedToTeacher = async () => (await db.query(
+      "SELECT count(*)::int AS total FROM public.grading_requests WHERE teacher_id=$1 AND status='ASSIGNED'", [teacher])).rows[0].total;
+    assert.equal(await assignedToTeacher(), 10);
+    assert.equal((await db.query('SELECT status FROM public.grading_requests WHERE id=$1', [last])).rows[0].status, 'WAITING_ASSIGNMENT');
+    const first = await reviews.teacherView(teacher, requests[0]);
+    await reviews.save(teacher, requests[0], { scores: scoresFor(first.rubric, () => 7), generalComment: 'Bài thử' }, true);
+    assert.equal(await grading.assignNext(), true);
+    assert.equal(await assignedToTeacher(), 10);
+    assert.equal((await reviews.teacherView(teacher, last)).editable, true);
+
+    await t.test('Gia hạn W/S còn hạn theo ngày hoàn thành hoặc ngày công bố, kể cả khi chạy lại', async () => {
+      const migration = await readFile(new URL('../../docs/csdl/41_ws_retention_30_days.sql', import.meta.url), 'utf8');
+      const owner = await user('Gia hạn bài đã lưu');
+      now = new Date(+realDate - 10 * day);
+      const oldLimit = new Date(+now + 14 * day);
+      const savedWriting = await attempt(owner, { expiry: oldLimit });
+      const held = await attempt(owner, { skill: 'SPEAKING', expiry: oldLimit });
+      const expired = await attempt(owner, { expiry: new Date(+realDate - day) });
+      const deleted = await attempt(owner, { expiry: oldLimit });
+      const longer = await attempt(owner, { expiry: new Date(+now + 45 * day) });
+      await db.query("UPDATE public.skill_attempts SET content_status='DELETED' WHERE id=$1", [deleted]);
+      await db.query(`UPDATE public.skill_attempts SET completed_at=$2, initial_expires_at=$3, content_expires_at=$4
+        WHERE id=$1`, [legacyId, now, oldLimit, new Date(+realDate + 14 * day)]);
+      await db.query('UPDATE public.grading_reviews SET published_at=$2 WHERE grading_request_id=$1', [legacyRequest, realDate]);
+      now = new Date(+now + 13 * day);
+      const pending = await grading.submit(owner, held);
+      const deadlines = async () => (await db.query(`SELECT id,content_status,initial_expires_at,content_expires_at
+        FROM public.skill_attempts WHERE id=ANY($1::uuid[]) ORDER BY id`,
+        [[savedWriting, held, expired, deleted, legacyId, longer]])).rows;
+      const before = await deadlines();
+      await db.exec(migration);
+      const after = await deadlines();
+      assert.equal((await db.query("SELECT value FROM public.system_settings WHERE key='submission_retention_days'")).rows[0].value, 30);
+      assert.equal(after.length, 6);
+      const original = new Date(+realDate + 20 * day);
+      for (const row of before) {
+        const expected = [expired, deleted, longer].includes(row.id) ? row : {
+          ...row, initial_expires_at: original,
+          content_expires_at: row.id === legacyId ? new Date(+realDate + 30 * day) : original,
+        };
+        assert.deepEqual(after.find(item => item.id === row.id), expected);
+      }
+      assert.equal(after.find(row => row.id === held).content_status, 'HELD');
+      await db.exec(migration);
+      assert.deepEqual(await deadlines(), after);
+      now = new Date(+now + 4 * day);
+      while (await grading.expireNext()) { /* Xử lý đến hết các yêu cầu quá hạn. */ }
+      assert.equal((await db.query('SELECT status FROM public.grading_requests WHERE id=$1', [pending.request.id])).rows[0].status, 'CANCELLED');
+      const released = (await deadlines()).find(row => row.id === held);
+      assert.equal(released.content_status, 'AVAILABLE');
+      assert.deepEqual(released.content_expires_at, original);
+      assert.equal((await grading.submit(owner, savedWriting)).created, true);
+    });
   } finally { await db.close(); }
 });

@@ -22,6 +22,7 @@ import {
   type WsSkill,
 } from "../../lib/exams/ws-import";
 import { applyWsImport, importSlotKey, wsSkillName, type ImportData, type WsImportResult } from "../../lib/exams/ws-import-apply";
+import { matchImportFiles, type ImportAttachment } from "../../lib/exams/import-assets";
 import { readWorkbookSheets } from "../../lib/shared/xlsx-workbook";
 
 export type ImportSkill = WsSkill | "READING" | "LISTENING";
@@ -30,7 +31,7 @@ const templateFile: Record<ImportSkill, string> = { LISTENING: "mau-de-listening
 const editorPage: Record<ImportSkill, string> = { LISTENING: "AdminListeningEditor", READING: "AdminReadingEditor", WRITING: "AdminWritingEditor", SPEAKING: "AdminSpeakingEditor" };
 const skillLabel: Record<ImportSkill, string> = { LISTENING: "Listening", READING: "Reading", WRITING: "Writing", SPEAKING: "Speaking" };
 const introText: Record<ImportSkill, string> = {
-  LISTENING: "Mỗi tệp là một đề Listening của một Test (theo test_no): transcript 4 section, các nhóm câu hỏi, đáp án và giải thích. Nội dung và ảnh cũ của bản nháp bị thay hết, ghi âm đã tải lên được giữ nguyên; ghi âm mới, bản đồ và sơ đồ tải lên trong editor sau khi nhập.",
+  LISTENING: "Mỗi tệp ứng với một đề Listening theo test_no, gồm transcript 4 Section, nhóm câu hỏi, đáp án và giải thích. Khi ghi đè bản nháp, nội dung và ảnh cũ sẽ bị thay thế. Để thay ghi âm của một Section, hãy đính kèm tệp mới đúng tên ghi trong Excel. Section không có tệp mới sẽ giữ nguyên ghi âm cũ. Bạn có thể thêm bản đồ và sơ đồ trong trình soạn đề sau khi nhập.",
   READING: "Mỗi tệp là một đề Reading của một Test (theo test_no): 3 bài đọc, các nhóm câu hỏi, đáp án và giải thích. Nội dung và ảnh cũ của bản nháp bị thay hết; ảnh bài đọc và sơ đồ tải lên trong editor sau khi nhập.",
   WRITING: "Mỗi tệp là một đề của một Test. Cột test_no cho biết nhập vào Test nào. Ảnh Task 1 tải lên trong editor sau khi nhập.",
   SPEAKING: "Mỗi tệp là một đề của một Test. Cột test_no cho biết nhập vào Test nào.",
@@ -62,6 +63,7 @@ function targetNote(data: ImportData, set: ExamSetAdmin): string {
 
 export default function WsImportDialog({ open, skill, set, onClose, onImported }: Props) {
   const input = useRef<HTMLInputElement>(null);
+  const attachments = useRef<ImportAttachment[]>([]);
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState<"check" | "save" | null>(null);
   const [issues, setIssues] = useState<WsIssue[]>([]);
@@ -70,6 +72,7 @@ export default function WsImportDialog({ open, skill, set, onClose, onImported }
   const [result, setResult] = useState<WsImportResult | null>(null);
 
   function reset() {
+    attachments.current = [];
     setFile(null);
     setIssues([]);
     setParsed(null);
@@ -83,14 +86,18 @@ export default function WsImportDialog({ open, skill, set, onClose, onImported }
     onClose();
   }
 
-  async function check(next: File) {
-    setFile(next);
+  async function check(selection: File[]) {
+    const books = selection.filter(item => /\.xlsx$/i.test(item.name));
+    const next = books[0];
+    attachments.current = [];
+    setFile(next ?? null);
     setIssues([]);
     setParsed(null);
     setError("");
     setResult(null);
     setBusy("check");
     try {
+      if (books.length !== 1) throw new Error("Chọn đúng một tệp Excel .xlsx cùng các tệp đính kèm nếu có.");
       const names = skill === "READING" ? READING_SHEETS : skill === "LISTENING" ? LISTENING_SHEETS : WS_SHEETS[skill];
       const sheets = await readWorkbookSheets(next, names);
       const outcome: { issues: WsIssue[]; data: ReadingImport | ListeningImport | WsParsed | null } = skill === "READING"
@@ -100,7 +107,10 @@ export default function WsImportDialog({ open, skill, set, onClose, onImported }
           : parseWsSheets(skill, sheets);
       const found = [...outcome.issues];
       if (outcome.data) {
-        const problem = testTargetIssue(outcome.data.testNo, set.tests.length);
+        const matched = matchImportFiles(outcome.data, sheets.Huong_dan, selection.filter(item => item !== next));
+        found.push(...matched.issues);
+        attachments.current = matched.attachments;
+        const problem = testTargetIssue(outcome.data.testNo, set.tests.map(test => test.orderNo));
         if (problem) found.push({ sheet: "Huong_dan", row: 1, column: "B", field: "test_no", message: problem });
       }
       setIssues(found);
@@ -117,7 +127,7 @@ export default function WsImportDialog({ open, skill, set, onClose, onImported }
     setBusy("save");
     setError("");
     try {
-      const done = await applyWsImport(set, parsed, file.name);
+      const done = await applyWsImport(set, parsed, file.name, attachments.current);
       setResult(done);
       onImported(done);
     } catch (failure: unknown) {
@@ -142,11 +152,12 @@ export default function WsImportDialog({ open, skill, set, onClose, onImported }
             ref={input}
             type="file"
             hidden
-            accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            multiple={skill !== "SPEAKING"}
+            accept={skill === "SPEAKING" ? ".xlsx" : skill === "LISTENING" ? ".xlsx,.mp3,.wav,.m4a" : ".xlsx,.jpg,.jpeg,.png,.webp"}
             onChange={event => {
-              const selected = event.currentTarget.files?.[0];
+              const selected = Array.from(event.currentTarget.files ?? []);
               event.currentTarget.value = "";
-              if (selected) void check(selected);
+              if (selected.length) void check(selected);
             }}
           />
           <Button variant="primary" disabled={busy !== null || !!result} onClick={() => input.current?.click()}>

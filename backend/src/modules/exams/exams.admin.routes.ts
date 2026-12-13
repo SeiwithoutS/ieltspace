@@ -1,10 +1,13 @@
+import { readImportForm, prepareImportAssets } from './exam-import-assets.js';
 import express, { Router } from 'express';
 import rateLimit from 'express-rate-limit';
-import { requireAuth, requireRole } from '../../middleware/auth.js';
+import { requireFreshAuth, requireRole } from '../../middleware/auth.js';
 import { listTopicLabels } from './exams.catalog.service.js';
 import { asyncHandler, HttpError } from '../../utils/http.js';
 import {
   idParamSchema,
+  examAudioTypes,
+  examImageTypes,
   examIdParamSchema,
   skillIdParamSchema,
   createCategorySchema,
@@ -58,17 +61,19 @@ import { prisma } from '../../lib/prisma.js';
 
 export const adminExamsRouter = Router();
 
-adminExamsRouter.use(requireAuth, requireRole('ADMIN'));
+adminExamsRouter.use(requireFreshAuth, requireRole('ADMIN'));
 
-adminExamsRouter.post('/exam-sets/:id/imports', asyncHandler(async (req, res) => {
+adminExamsRouter.post('/exam-sets/:id/imports', express.raw({ type: 'multipart/form-data', limit: '53mb', inflate: false }), asyncHandler(async (req, res) => {
   const params = idParamSchema.safeParse(req.params);
   if (!params.success) throw new HttpError(400, 'VALIDATION_ERROR', 'Mã bộ đề không hợp lệ.');
-  const input = examImportSchema.safeParse(req.body);
+  const multipart = Buffer.isBuffer(req.body) ? await readImportForm(req.body, req.headers['content-type'] ?? '') : null;
+  const input = examImportSchema.safeParse(multipart ? multipart.payload : req.body);
   if (!input.success) {
     const errors = formatZodError(input.error);
     throw new HttpError(400, 'VALIDATION_ERROR', errors[0]?.message || 'Nội dung tệp không hợp lệ.', errors);
   }
-  res.json(await importExam(prisma, params.data.id, input.data, req.appUser!.id));
+  const files = await prepareImportAssets(input.data, multipart?.form);
+  res.json(await importExam(prisma, params.data.id, input.data, req.appUser!.id, files));
 }));
 
 adminExamsRouter.post('/exam-sets/:id/imports/:requestKey/undo', asyncHandler(async (req, res) => {
@@ -407,7 +412,7 @@ adminExamsRouter.put(
   '/exam-skills/:skillId/images',
   (req, res, next) => {
     express.raw({
-      type: ['image/jpeg', 'image/png', 'image/webp'],
+      type: examImageTypes,
       limit: '5mb',
     })(req, res, (err) => {
       if (err) {
@@ -477,7 +482,7 @@ adminExamsRouter.put(
   '/exam-skills/:skillId/audio',
   (req, res, next) => {
     express.raw({
-      type: ['audio/mpeg', 'audio/wav', 'audio/x-wav', 'audio/mp4', 'audio/x-m4a'],
+      type: examAudioTypes,
       limit: '50mb',
     })(req, res, (err) => {
       if (err) {
@@ -589,7 +594,8 @@ adminExamsRouter.get(
     }
 
     const actorId = req.appUser!.id;
-    const result = getTranscriptionJob(pParam.data.jobId, actorId);
+    res.setHeader('Cache-Control', 'no-store');
+    const result = await getTranscriptionJob(pParam.data.jobId, actorId);
     res.json(result);
   })
 );

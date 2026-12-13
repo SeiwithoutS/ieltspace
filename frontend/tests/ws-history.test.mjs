@@ -63,7 +63,7 @@ test("ánh xạ trạng thái Speaking", () => {
   const saved = describeWsRow({ ...base, contentStatus: "AVAILABLE", grading: null, published: false });
   assert.equal(saved.status, "Đã lưu · chưa gửi chấm");
   assert.equal(saved.primary.kind, "grade");
-  assert.deepEqual(saved.menu.map(m => m.kind), ["listen", "download-audio"]);
+  assert.deepEqual(saved.menu.map(m => m.kind), ["open", "download-audio"]);
   assert.equal(describeWsRow({ ...base, contentStatus: "HELD", grading: { status: "WAITING_ASSIGNMENT" } }).status, "Chờ phân công");
   assert.equal(describeWsRow({ ...base, contentStatus: "HELD", grading: { status: "ASSIGNED" } }).status, "Đang chấm");
   const done = describeWsRow({ ...base, band: 6.5, contentStatus: "AVAILABLE", grading: { status: "COMPLETED" }, published: true });
@@ -74,10 +74,10 @@ test("ánh xạ trạng thái Speaking", () => {
   const expired = describeWsRow({ ...base, contentStatus: "EXPIRED", grading: null });
   assert.equal(expired.status, "Nội dung đã hết hạn");
   assert.equal(expired.primary, undefined);
-  assert.ok(expired.menu.every(m => m.disabledReason));
+  assert.ok(expired.menu.filter(m => m.kind !== "open").every(m => m.disabledReason));
   const expiredPublished = describeWsRow({ ...base, band: 7, contentStatus: "DELETED", grading: { status: "COMPLETED" }, published: true });
   assert.equal(expiredPublished.primary.kind, "view");
-  assert.ok(expiredPublished.menu.every(m => m.disabledReason));
+  assert.ok(expiredPublished.menu.filter(m => m.kind !== "open").every(m => m.disabledReason));
 });
 
 test("API cũ chưa trả trường mới thì suy giảm êm", () => {
@@ -88,20 +88,21 @@ test("API cũ chưa trả trường mới thì suy giảm êm", () => {
 test("Writing: mở xem và tải .docx khi còn hạn", async () => {
   const { describeWsRow, EXPIRED_REASON, wsSectionsLabel } = await import("../src/lib/learner/ws-history.ts");
   const saved = describeWsRow({ skill: "WRITING", band: null, contentStatus: "AVAILABLE", contentExpiresAt: "2026-12-09T00:00:00Z", grading: null, published: false });
-  assert.deepEqual(saved.menu.map((m) => m.kind), ["view-text", "download-docx"]);
+  assert.deepEqual(saved.menu.map((m) => m.kind), ["open", "download-docx"]);
   assert.equal(saved.menu[0].disabledReason, undefined);
   assert.equal(saved.menu[1].disabledReason, undefined);
-  assert.equal(saved.menu[0].label, "Xem bài viết");
+  assert.equal(saved.menu[0].label, "Xem bài và kết quả");
   assert.equal(saved.primary.kind, "grade");
   const expired = describeWsRow({ skill: "WRITING", band: null, contentStatus: "EXPIRED", grading: null, published: false });
-  assert.ok(expired.menu.every((m) => m.disabledReason === EXPIRED_REASON));
+  assert.equal(expired.menu[0].disabledReason, undefined);
+  assert.equal(expired.menu[1].disabledReason, EXPIRED_REASON);
   assert.equal(wsSectionsLabel('Writing', [2]), 'Task 2');
   assert.equal(wsSectionsLabel('Speaking', [1, 3]), 'Part 1, 3');
   assert.equal(wsSectionsLabel('Speaking', [1, 2, 3]), 'Cả kỹ năng');
   assert.equal(wsSectionsLabel('Writing', null), null);
   // Speaking không đổi.
   const speaking = describeWsRow({ skill: "SPEAKING", band: null, contentStatus: "AVAILABLE", grading: null, published: false, recordingCount: 3 });
-  assert.deepEqual(speaking.menu.map((m) => m.kind), ["listen", "download-audio"]);
+  assert.deepEqual(speaking.menu.map((m) => m.kind), ["open", "download-audio"]);
 });
 
 test('DOCX giữ Unicode, xuống đoạn, tab và chỉ xuất Task đã lưu', () => {

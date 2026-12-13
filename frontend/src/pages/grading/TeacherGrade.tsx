@@ -5,6 +5,8 @@ import RecordingList from "../../components/attempts/RecordingList";
 import { JobResult, TranscriptPanel } from "../../components/grading/AiFeedbackJob";
 import { styleOf, cssText } from "../../lib/shared/styles";
 import { formatGradingDate, gradingSkillName } from "../../lib/grading/grading";
+import { aiScoreFor, prefillScoresFromAi } from "../../lib/grading/ai-reference";
+import { criterionNames } from "../../lib/grading/band-summary";
 import { getTeacherAudio, getTeacherReview, hasReviewContent, reviewRecordings, reviewScope,
   saveTeacherReview, sectionLabel, type GradingScore, type ReviewDetails } from "../../lib/grading/review";
 
@@ -18,6 +20,7 @@ export default function TeacherGrade({ requestId }: { requestId?: string }) {
   const [groupIndex, setGroupIndex] = useState(0);
   const [scores, setScores] = useState<GradingScore[]>([]);
   const [comment, setComment] = useState("");
+  const [aiFilled, setAiFilled] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -27,7 +30,11 @@ export default function TeacherGrade({ requestId }: { requestId?: string }) {
     getTeacherReview(requestId).then(detail => {
       if (!active) return;
       setData(detail);
-      setScores(detail.review?.scores ?? []);
+      // Chưa có phiếu: điền sẵn điểm AI (nếu có). Giáo viên giữ hoặc sửa rồi mới lưu/công bố.
+      const filled = !detail.review?.scores.length && detail.editable && detail.aiFeedback && detail.rubric
+        ? prefillScoresFromAi(detail.rubric, detail.aiFeedback, detail.skill) : [];
+      setScores(detail.review?.scores.length ? detail.review.scores : filled);
+      setAiFilled(filled.length > 0);
       setComment(detail.review?.generalComment ?? "");
     }).catch((failure: Error) => { if (active) setError(failure.message); });
     return () => { active = false; };
@@ -107,6 +114,19 @@ export default function TeacherGrade({ requestId }: { requestId?: string }) {
                           : data.skill === "WRITING" ? shownTexts.map(text => <div key={text.sectionId}>{text.text}</div>)
                             : <RecordingList key={groupIndex} items={recordings} loadAudio={async id => (await getTeacherAudio(requestId!, id)).url} />}
                       </div>
+                      {data.aiFeedback && <details>
+                        <summary className="cursor-pointer text-sm font-semibold">Nhận xét của AI từng tiêu chí</summary>
+                        <div className="mt-3 grid min-w-0 gap-3 text-sm">
+                          {data.aiFeedback.summary && <p className="m-0">{data.aiFeedback.summary}</p>}
+                          {data.aiFeedback.groups.filter(item => !group?.number || item.sectionNumber === null || item.sectionNumber === group.number).map(item => <div key={item.sectionNumber ?? "all"}>
+                            {item.sectionNumber !== null && <strong>{sectionLabel(data.skill, item.sectionNumber)}</strong>}
+                            {item.criteria.map(entry => <div key={entry.code} style={styleOf("padding:8px 0;border-top:1px solid #E6E4E0")}>
+                              <span style={styleOf("font-weight:600")}>{criterionNames[entry.code]} · {entry.score === null ? "chưa có điểm" : entry.score.toFixed(1)}</span>
+                              <div style={muted}>{entry.comment}</div>
+                            </div>)}
+                          </div>)}
+                        </div>
+                      </details>}
                       {reference && (referenceRows.length > 0 || referenceGroups.length > 0) && <details>
                         <summary className="cursor-pointer text-sm font-semibold">Nhận xét AI và bản chép lời</summary>
                         <div className="mt-3 grid min-w-0 gap-3">
@@ -130,12 +150,18 @@ export default function TeacherGrade({ requestId }: { requestId?: string }) {
                           {data.review ? `${published ? "Công bố" : "Bản nháp lưu"} ${formatGradingDate(data.review.updatedAt)}` : "Chưa lưu nháp"}
                         </span>
                       </div>
+                      {data.aiFeedback && <div style={styleOf("padding:10px 14px;border-radius:12px;background:#FBEDBF;color:#7A5A0E;font-size:13px")}>
+                        AI dự đoán{data.aiFeedback.overallBand !== null ? ` band ${data.aiFeedback.overallBand.toFixed(1)}` : ""}, chỉ để tham khảo.
+                        {aiFilled ? " Điểm từng tiêu chí đã được điền sẵn theo AI; bạn có thể giữ hoặc sửa trước khi công bố." : " Bên cạnh mỗi tiêu chí là điểm AI để đối chiếu."}
+                      </div>}
                       <div>
-                        {group && data.rubric?.criteria.map(criterion => {
+                        {group && data.rubric?.criteria.map((criterion, criterionIndex) => {
                           const existing = scores.find(score => score.sectionId === group.sectionId && score.criterionId === criterion.id);
                           const steps = Math.floor((criterion.maximum - criterion.minimum) / criterion.step);
+                          const aiScore = data.aiFeedback ? aiScoreFor(data.aiFeedback, group, criterion, { skill: data.skill, index: criterionIndex, total: data.rubric?.criteria.length ?? 0 }) : null;
                           return <div key={criterion.id} style={styleOf("display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid #E6E4E0")}>
                             <div style={styleOf("flex:1;font-weight:500;font-size:14px")}>{criterion.name}</div>
+                            {aiScore !== null && <span title="Điểm AI dự đoán, chỉ để tham khảo" style={styleOf("font-size:12px;font-weight:600;color:#7A5A0E;background:#FBEDBF;border-radius:999px;padding:2px 8px;white-space:nowrap")}>AI {aiScore.toFixed(1)}</span>}
                             <select aria-label={criterion.name} disabled={!data.editable || busy} value={existing?.score ?? ""} style={styleOf("min-width:70px;height:40px;border-radius:10px;border:1.5px solid #D6D4D0;font-weight:700;font-size:16px;background:#FFFFFF;text-align:center;color:inherit;opacity:1")}
                               onChange={event => {
                                 const value = event.target.value;

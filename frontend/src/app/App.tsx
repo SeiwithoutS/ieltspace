@@ -1,6 +1,7 @@
 import DesktopOnly from "../components/attempts/DesktopOnly";
 import {emailCallback} from '../lib/auth/auth-links';
 import {useAuth,refresh,logout,home,navigate,getAuthUser,recheckAuthProfile} from '../lib/auth/auth';
+import { upgradeLegacyDoneHash } from "../lib/attempts/done-route";
 import { sweepAttemptStorage } from "../lib/attempts/attempt-storage";
 import { sampleHashReplaced } from "../lib/samples/sample-navigation";
 import { checkNavigation, whenNavigationAllowed } from "../lib/shared/navigation-guard";
@@ -14,6 +15,10 @@ const googleCallback = location.pathname === '/auth/callback' && !location.hash;
 const googleError = new URLSearchParams(location.search).get('auth_error');
 const googleNotice = googleError === 'account_unavailable' ? 'Tài khoản không được phép truy cập hoặc thiếu hồ sơ.' : googleError ? 'Không thể hoàn tất đăng nhập Google. Hãy thử lại.' : '';
 if(googleError) history.replaceState(null,'','/login#Login');
+// Trang xác nhận hoàn thành bài W/S đã gộp vào ResultWS: link, bookmark hoặc draft cũ vẫn chạy, giữ nguyên query.
+const upgradeLegacyDone = () => { const next = upgradeLegacyDoneHash(location.hash); if (next !== location.hash) history.replaceState(history.state, '', next); };
+upgradeLegacyDone();
+window.addEventListener('hashchange', upgradeLegacyDone);
 const initialRoute = location.hash.slice(1);
 const initialContext = /^(Admin|Question)/.test(initialRoute) ? 'AdminHome' : /^Teacher/.test(initialRoute) ? 'TeacherHome' : /^(Student|PracticeHistory|Profile$|MyWS$|Vocab$|Flashcard$)/.test(initialRoute) ? 'StudentLanding' : sessionStorage.getItem('ieltspace-context') || 'StudentLanding';
 sessionStorage.setItem('ieltspace-context', initialContext);
@@ -23,7 +28,7 @@ const publicSamplePages: readonly PageName[] = ["SampleLibrary", "SampleWriting"
 const publicLibraryPages: readonly PageName[] = [
  ...publicSamplePages, "FullTests", "ExamDetail", "PracticeHub", "PracticeListening", "PracticeReading", "PracticeWriting", "PracticeSpeaking", "PracticeLibrary", "PracticeWS", "Vocab",
 ];
-const learnerStudyPages: readonly PageName[] = ['Profile', 'Flashcard', 'StudentLanding', 'PracticeHistory', 'MyWS', 'StudentAttemptDone', 'ResultWS'];
+const learnerStudyPages: readonly PageName[] = ['Profile', 'Flashcard', 'StudentLanding', 'PracticeHistory', 'MyWS', 'ResultWS'];
 function resolve(name: string): PageName { name=name.split('?')[0]; return (aliases[name] || name) in pages ? (aliases[name] || name) as PageName : 'Main'; }
 export default function App() {
  const auth=useAuth();
@@ -53,6 +58,8 @@ export default function App() {
   const support = takeGoogleSupport();
   navigate(auth.user ? (support ? supportDestination(auth.user.role) : home()) : 'Login');
  }, [auth.ready, auth.user, auth.error]);
+ // Trang Thông báo đã bỏ (thay bằng pop-up ở nút chuông): ai mở link cũ thì về trang chủ theo vai trò.
+ useEffect(()=>{if(auth.ready&&/^#Notifications(\?|$)/.test(location.hash))navigate(auth.user?home():'Main');},[auth.ready,auth.user]);
  const [revision, setRevision] = useState(0);
  const [menu, setMenu] = useState<HTMLElement | null>(null);
  useEffect(() => {
@@ -66,8 +73,8 @@ export default function App() {
   let acceptedIndex = historyIndex() ?? 0;
   history.replaceState({ ...history.state, ieltspaceRouteIndex: acceptedIndex }, "");
   (window as any).__dcFrom = context;
-  const go = (name: string) => { const next = resolve(name); (window as any).__dcFrom = /^(Notifications|StaffProfile)$/.test(next) ? context : previous;
-   if (/^(Admin|Question)/.test(next)) context = 'AdminHome'; else if (/^Teacher/.test(next)) context = 'TeacherHome'; else if (!/^(Notifications|StaffProfile|Main|Login|Register|ForgotPassword|CheckEmail|ResetPassword)$/.test(next)) context = 'StudentLanding';
+  const go = (name: string) => { const next = resolve(name); (window as any).__dcFrom = /^StaffProfile$/.test(next) ? context : previous;
+   if (/^(Admin|Question)/.test(next)) context = 'AdminHome'; else if (/^Teacher/.test(next)) context = 'TeacherHome'; else if (!/^(StaffProfile|Main|Login|Register|ForgotPassword|CheckEmail|ResetPassword)$/.test(next)) context = 'StudentLanding';
    acceptedHash = location.hash;
    setRouteHash(acceptedHash);
    sessionStorage.setItem('ieltspace-context',context); previous = next; setMenu(null); setPage(next); window.scrollTo(0,0);
@@ -206,5 +213,5 @@ export default function App() {
  return <>{auth.user?.role === 'LEARNER' && <AutoCheckIn userId={auth.user.id} />}{remindPassword && <div role="status" className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 bg-[var(--attempt-bg-e2ebfb,#E2EBFB)] px-4 py-2 text-center text-sm text-[var(--attempt-text-352637,#352637)]">
   <span>Bạn đang dùng mật khẩu tạm.</span>
   <button type="button" className="border-0 bg-transparent p-0 font-semibold text-inherit underline" onClick={() => navigate('StaffProfile')}>Đổi mật khẩu trong Hồ sơ cá nhân</button>
- </div>}<React.Suspense fallback={<div role="status" style={{padding:24,fontFamily:"Inter, sans-serif"}}>Đang tải…</div>}>{AttemptPage ? <DesktopOnly key={page === "ReadingTest" || page === "ListeningTest" || page === "WritingTest" ? routeHash : page}><AttemptSession page={page} Screen={AttemptPage}/></DesktopOnly> : React.createElement(Page as React.ComponentType<any>, {key:page === "Flashcard" ? `Flashcard:${auth.user?.id ?? ""}:${vocabularySetId ?? ""}` : page === "MyWS" ? "PracticeHistory" : page === 'ExamDetail' || page === 'TeacherGrade' || page === 'ResultWS' || (page === 'StudentAttemptDone' && query.get('skill') === 'writing') ? routeHash : page, ...gradingProps, vocabularySetId, historyGroup:page === "MyWS" || query.get("tab") === "ws" ? "WS" : "LR", reportId:query.get("report") || undefined, focusSupport:query.get("support") === "1", themeRevision:revision, kyNang:query.get("skill") || undefined, cheDo:query.get("mode") || undefined, sampleId:query.get("id") || undefined, sampleType:query.get("sampleType") || undefined, sampleQuery:isPublicSamplePage ? query.toString() : undefined, callbackNotice:googleNotice || emailCallback?.notice})}</React.Suspense>{menu && <AccountMenu opener={menu} onClose={()=>setMenu(null)} />}</>;
+ </div>}<React.Suspense fallback={<div role="status" style={{padding:24,fontFamily:"Inter, sans-serif"}}>Đang tải…</div>}>{AttemptPage ? <DesktopOnly key={page === "ReadingTest" || page === "ListeningTest" || page === "WritingTest" ? routeHash : page}><AttemptSession page={page} Screen={AttemptPage}/></DesktopOnly> : React.createElement(Page as React.ComponentType<any>, {key:page === "Flashcard" ? `Flashcard:${auth.user?.id ?? ""}:${vocabularySetId ?? ""}` : page === "MyWS" ? "PracticeHistory" : page === 'ExamDetail' || page === 'TeacherGrade' || page === 'ResultWS' ? routeHash : page, ...gradingProps, vocabularySetId, historyGroup:page === "MyWS" || query.get("tab") === "ws" ? "WS" : "LR", reportId:query.get("report") || undefined, focusSupport:query.get("support") === "1", themeRevision:revision, kyNang:query.get("skill") || undefined, cheDo:query.get("mode") || undefined, sampleId:query.get("id") || undefined, sampleType:query.get("sampleType") || undefined, sampleQuery:isPublicSamplePage ? query.toString() : undefined, callbackNotice:googleNotice || emailCallback?.notice})}</React.Suspense>{menu && <AccountMenu opener={menu} onClose={()=>setMenu(null)} />}</>;
 }

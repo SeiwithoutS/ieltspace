@@ -158,6 +158,16 @@ function Rows({
       </PageLink>
     </div>
   );
+  // Bấm tên bài mở trang kết quả, giống thẻ Writing/Speaking.
+  const titleLink = (row: StudyResult) => (
+    <PageLink
+      page="ResultLR"
+      query={"attempt=" + encodeURIComponent(row.id)}
+      className="ws-title-link"
+    >
+      <strong>{row.title}</strong>
+    </PageLink>
+  );
   const time = (row: StudyResult) => (
     <time dateTime={row.completedAt}>
       Hoàn thành {dateTime.format(new Date(row.completedAt))}
@@ -175,7 +185,7 @@ function Rows({
             {rows.map((row) => (
               <li key={row.id} className="ws-card">
                 <div className="ws-card-head">
-                  <strong>{row.title}</strong>
+                  {titleLink(row)}
                   {time(row)}
                 </div>
                 <div className="ws-card-chips">
@@ -221,7 +231,7 @@ function Rows({
                   {rows.map((row) => (
                     <tr key={row.id}>
                       <th scope="row">
-                        <strong>{row.title}</strong>
+                        {titleLink(row)}
                         {time(row)}
                       </th>
                       <td className="ws-col-center">{skillChip(row)}</td>

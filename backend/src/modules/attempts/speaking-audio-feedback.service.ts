@@ -56,9 +56,11 @@ type AudioReaderOptions = {
   transcriber: TranscriptionProvider;
   fetchAudio?: typeof fetch;
   clock?: () => Date;
+  /** Lời phiên âm kèm mốc thời gian đã có từ bước trước của cùng lần chạy; có thì không phiên âm lại. */
+  speechFor?: (questionId: string, revision: number | null) => TranscriptionResult | undefined;
 };
 
-export function createSavedSpeakingAudioReader({ attempts, storage, transcriber, fetchAudio = fetch, clock = () => new Date() }: AudioReaderOptions) {
+export function createSavedSpeakingAudioReader({ attempts, storage, transcriber, fetchAudio = fetch, clock = () => new Date(), speechFor }: AudioReaderOptions) {
   return async (userId: string, attemptId: string, questionId: string, revision: number | null) => {
     const readSaved = () => attempts.getSavedSpeakingRecording(userId, attemptId, questionId, revision);
     const saved = await readSaved();
@@ -78,9 +80,9 @@ export function createSavedSpeakingAudioReader({ attempts, storage, transcriber,
     const url = await signSavedSpeakingAudio(saved, storage, clock());
     const audio = await readSavedSpeakingAudio(fetchAudio, url, recording.size, originalMime);
     await recheck();
-    let speech: TranscriptionResult;
+    let speech: TranscriptionResult | undefined = speechFor?.(questionId, saved.revision ?? null);
     const transcriptionStart = performance.now();
-    try {
+    if (!speech) try {
       const extension = recording.audioPath.split('.').at(-1);
       speech = await transcriber.transcribe(audio, `speaking.${extension}`, AbortSignal.timeout(25_000), { wordTimestamps: true });
     } catch (error) {

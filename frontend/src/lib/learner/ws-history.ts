@@ -2,7 +2,7 @@ import type { StudyResult } from './study-overview';
 
 /** Ánh xạ một dòng lịch sử Writing/Speaking sang trạng thái hiển thị, nút chính và các mục menu ba chấm. */
 export type WsOutcome = 'saved' | 'waiting' | 'assigned' | 'published' | 'cancelled' | 'expired';
-export type WsActionKind = 'grade' | 'regrade' | 'view' | 'listen' | 'download-audio' | 'view-text' | 'download-docx';
+export type WsActionKind = 'grade' | 'regrade' | 'view' | 'open' | 'download-audio' | 'download-docx';
 export type WsAction = { kind: WsActionKind; label: string; disabledReason?: string };
 export type WsRowView = { outcome: WsOutcome; status: string; retention: string; primary?: WsAction; menu: WsAction[] };
 
@@ -10,9 +10,8 @@ const actionLabels: Record<WsActionKind, string> = {
   grade: 'Gửi yêu cầu chấm',
   regrade: 'Gửi lại yêu cầu',
   view: 'Xem kết quả',
-  listen: 'Nghe lại',
+  open: 'Xem bài và kết quả',
   'download-audio': 'Tải ghi âm',
-  'view-text': 'Xem bài viết',
   'download-docx': 'Tải .docx',
 };
 export const EXPIRED_REASON = 'Nội dung đã hết hạn lưu.';
@@ -33,12 +32,12 @@ function retentionText(item: Pick<StudyResult, 'contentStatus' | 'contentExpires
 }
 
 function mediaMenu(skill: StudyResult['skill'], expired: boolean, recordingCount: number | undefined): WsAction[] {
+  // Nghe lại bản ghi và xem bài viết nằm trong trang kết quả (ResultWS), nên menu chỉ mở trang đó và tải về.
   if (skill === 'SPEAKING') {
     const reason = expired ? EXPIRED_REASON : recordingCount === 0 ? NO_RECORDING_REASON : undefined;
-    return [action('listen', reason), action('download-audio', reason)];
+    return [action('open'), action('download-audio', reason)];
   }
-  const reason = expired ? EXPIRED_REASON : undefined;
-  return [action('view-text', reason), action('download-docx', reason)];
+  return [action('open'), action('download-docx', expired ? EXPIRED_REASON : undefined)];
 }
 
 export function wsSectionsLabel(skill: 'Writing' | 'Speaking', sections?: number[] | null) {

@@ -39,6 +39,8 @@ test('Study goals, Flashcard sessions and check-ins persist with independent pro
         cancel_reason text, assignment_deadline timestamptz, requested_at timestamptz);
       CREATE TABLE public.grading_reviews (grading_request_id uuid, status text, published_at timestamptz);
       CREATE TABLE public.submission_contents (skill_attempt_id uuid, recording_status text);
+      CREATE TABLE public.ai_feedback_jobs (id uuid primary key default gen_random_uuid(), skill_attempt_id uuid, exam_skill_id uuid, mode text, status text,
+        details jsonb default '{}'::jsonb, retained_band jsonb, updated_at timestamptz default now());
       ${definitions.join('\n')}`);
     await db.exec(await readFile(new URL('../../docs/csdl/14_learner_study_history.sql', import.meta.url), 'utf8'));
     const activityMigration = await readFile(new URL('../../docs/csdl/15_learner_activity.sql', import.meta.url), 'utf8');
@@ -160,7 +162,9 @@ test('Study goals, Flashcard sessions and check-ins persist with independent pro
     await saveScore(learner, listening, 'FULL_SKILL', 'IN_PROGRESS', 9, null);
     await saveScore(other, listening, 'FULL_SKILL', 'COMPLETED', 8, null);
     const results = (await call('/results', 'get', {}, learner)).body.items;
-    assert.deepEqual(new Set(results.map(item => item.id)), new Set([bandId, practiceId]));
+    // Lịch sử ở Hồ sơ (không lọc nhóm) có cả bài Writing chưa công bố điểm.
+    assert.deepEqual(new Set(results.map(item => item.id)), new Set([bandId, practiceId, writingId]));
+    assert.equal(results.find(item => item.id === writingId).band, null);
     const lr = (await call('/results', 'get', {}, learner, { group: 'LR' })).body.items;
     assert.deepEqual(new Set(lr.map(item => item.id)), new Set([bandId, practiceId]));
     const ws = (await call('/results', 'get', {}, learner, { group: 'WS' })).body.items;
@@ -297,10 +301,46 @@ test('Study goals, Flashcard sessions and check-ins persist with independent pro
     const progressAfter = (await call('/progress')).body;
     assert.equal(progressAfter.todayGoalSessions, progressBefore.todayGoalSessions + 1);
     const dashboardAfterPractice = (await call('/dashboard')).body;
-    assert.equal(dashboardAfterPractice.latestBands.WRITING.band, 7.5);
-    assert.deepEqual(dashboardAfterPractice.bandAverages.WRITING, recentDashboard.bandAverages.WRITING);
+    // Bài Practice cả kỹ năng có điểm Giáo viên (không AI) cũng tính: mỗi bài W/S một band.
+    assert.equal(dashboardAfterPractice.latestBands.WRITING.band, 8.5);
+    assert.equal(dashboardAfterPractice.bandAverages.WRITING.count, recentDashboard.bandAverages.WRITING.count + 1);
+    assert.equal(dashboardAfterPractice.bandAverages.WRITING.latest, 8.5);
     assert.ok((await call('/results', 'get', {}, learner, { kind: 'band', skill: 'WRITING' })).body.items
       .some(row => row.id === partialWriting && row.band === 8.5));
+
+    await t.test('Band W/S lấy điểm AI khi chưa có điểm Giáo viên và Giáo viên công bố thì thay hẳn', async () => {
+      const aiLearner = randomUUID();
+      await db.query('INSERT INTO public.users(id) VALUES ($1)', [aiLearner]);
+      const attemptId = await saveScore(aiLearner, writing, 'FULL_SKILL', 'COMPLETED', null, null);
+      await db.query(`UPDATE public.skill_attempts SET mode='PRACTICE' WHERE id=$1`, [attemptId]);
+      const aiJob = (status, band) => db.query(`INSERT INTO public.ai_feedback_jobs(skill_attempt_id,exam_skill_id,mode,status,details)
+        VALUES ($1,$2,'WRITING_TEXT',$3,$4::jsonb)`, [attemptId, writing, status, JSON.stringify({ result: { overallBand: band } })]);
+      const rows = async () => (await call('/results', 'get', {}, aiLearner, { group: 'WS' })).body.items;
+      await aiJob('PROCESSING', 9);
+      assert.deepEqual([(await rows())[0].band, (await rows())[0].bandSource], [null, null]);
+      assert.deepEqual((await call('/dashboard', 'get', {}, aiLearner)).body.bandAverages, {});
+      await aiJob('COMPLETED', 6.5);
+      assert.deepEqual([(await rows())[0].band, (await rows())[0].bandSource], [6.5, 'AI']);
+      const dashboard = (await call('/dashboard', 'get', {}, aiLearner)).body;
+      assert.equal(dashboard.latestBands.WRITING.band, 6.5);
+      assert.equal(dashboard.bandAverages.WRITING.average, 6.5);
+      assert.equal(dashboard.bandAverages.WRITING.count, 1);
+      // Hết hạn nội dung: job đã xóa kết quả nhưng giữ band, nên band vẫn hiện và vẫn tính trung bình.
+      await db.query(`UPDATE public.ai_feedback_jobs SET status='EXPIRED', details='{}'::jsonb, retained_band=$2::jsonb WHERE skill_attempt_id=$1 AND status='COMPLETED'`,
+        [attemptId, JSON.stringify({ at: new Date().toISOString(), overallBand: 6.5, groups: [] })]);
+      assert.deepEqual([(await rows())[0].band, (await rows())[0].bandSource], [6.5, 'AI']);
+      const expiredDashboard = (await call('/dashboard', 'get', {}, aiLearner)).body;
+      assert.equal(expiredDashboard.latestBands.WRITING.band, 6.5);
+      assert.equal(expiredDashboard.bandAverages.WRITING.average, 6.5);
+      const request = randomUUID();
+      await db.query(`UPDATE public.skill_attempts SET band_score=7 WHERE id=$1`, [attemptId]);
+      await db.query(`INSERT INTO public.grading_requests VALUES ($1,$2,'COMPLETED')`, [request, attemptId]);
+      await db.query(`INSERT INTO public.grading_reviews VALUES ($1,'PUBLISHED',now())`, [request]);
+      assert.deepEqual([(await rows())[0].band, (await rows())[0].bandSource], [7, 'TEACHER']);
+      const replaced = (await call('/dashboard', 'get', {}, aiLearner)).body;
+      assert.equal(replaced.bandAverages.WRITING.count, 1, 'Mỗi bài một band: điểm Giáo viên thay hẳn điểm AI');
+      assert.equal(replaced.bandAverages.WRITING.average, 7);
+    });
 
     await t.test('Flashcard only saves and counts words in the selected set', async () => {
       const setLearner = randomUUID(), selectedSet = randomUUID(), otherSet = randomUUID();

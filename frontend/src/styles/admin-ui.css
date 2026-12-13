@@ -551,6 +551,12 @@ select.ui-control {
   font-family: var(--font-serif);
   letter-spacing: -0.015em;
 }
+.ui-pageheader__titlerow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
 .ui-pageheader__desc {
   font-size: 15px;
   color: var(--ui-muted);
@@ -1012,6 +1018,36 @@ a.ui-toast__action[href]:hover {
 }
 .ui-toast.ui-toast--moved[role="status"] {
   animation: none;
+}
+
+/* ---- Ảnh bìa có nút máy ảnh đổi ảnh (EditableCover) ---- */
+.ui-editcover {
+  position: relative;
+  flex: none;
+}
+.ui-editcover__cam {
+  position: absolute;
+  right: -10px;
+  top: -10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 999px;
+  background: var(--ui-ink);
+  color: var(--ui-primary-fg);
+  border: 3px solid var(--ui-page);
+  box-sizing: border-box;
+  cursor: pointer;
+}
+.ui-editcover__cam:hover {
+  filter: var(--ui-hover-filter);
+}
+.ui-editcover__cam:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
 }
 
 /* ---- Chọn ảnh bìa trong hộp thoại tạo/sửa (CoverPicker), theo hộp "Tạo bộ đề mới" ---- */

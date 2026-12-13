@@ -1,4 +1,5 @@
 import {focusAttemptQuestion} from "./focus-question";
+import { doneUrl } from "../../lib/attempts/done-route";
 import AttemptConfirmation, {
   type ConfirmationKind,
 } from "./AttemptConfirmation";
@@ -91,19 +92,6 @@ const LEGACY_REAL_MINUTES: Record<string, number> = {
   Writing: 60,
   Reading: 60,
 };
-/** Trang xác nhận hoàn thành bài Speaking/Writing (trang Người học, tên theo tiền tố Student). */
-function doneUrl(
-  examId: string | null,
-  extra: Record<string, string>,
-  skill = "Speaking",
-  writingSkillId?: string,
-): string {
-  const params = new URLSearchParams(extra);
-  if (skill === "Writing") params.set("skill", "writing");
-  if (writingSkillId) params.set("skillId", writingSkillId);
-  if (examId) params.set("examId", examId);
-  return "StudentAttemptDone?" + params.toString();
-}
 export interface AttemptResult {
   elapsedSeconds: number;
   mode: AttemptMode;

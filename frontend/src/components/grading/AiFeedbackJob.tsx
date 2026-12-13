@@ -1,11 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Button, ConfirmDialog, Icon, SegmentedTabs } from '../shared/ui';
-import { compareRecordingIds, recordingLabel } from '../../lib/attempts/recording-files';
+import { recordingLabel } from '../../lib/attempts/recording-files';
 import { ApiError } from '../../lib/shared/api';
-import { navigate } from '../../lib/auth/auth';
-import { useGradingBalance } from '../../lib/grading/grading';
-import { criteria, evidenceReasons, failureReasons, fetchJob, loadEvidenceAudio, pollDelay, statuses,
+import { failureReasons, criteria, evidenceReasons, loadEvidenceAudio, pollDelay, statuses,
   type Evidence, type Job, type Mode, type Result, type TranscriptSource } from '../../lib/grading/ai-feedback-api';
+import { mergeTranscripts, type useAiFeedback } from '../../lib/grading/use-ai-feedback';
 
 const panel = 'min-w-0 rounded-2xl border border-solid border-[var(--ui-line)] bg-[var(--ui-surface)] p-4 sm:p-5';
 const hint = 'm-0 text-sm text-[var(--ui-muted)]';
@@ -13,31 +12,14 @@ const band = new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 1, maximumF
 const azureScore = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
 const retryDate = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'short' });
 
-function describeError(error: unknown) {
-  if (error instanceof ApiError) {
-    if (error.status === 401 || error.status === 403) return 'Hãy đăng nhập bằng tài khoản đã làm bài.';
-    if (error.status === 404) return 'Không tìm thấy bài luyện của tài khoản này.';
-    if (error.status === 410) return 'Bài mẫu đã hết hạn lưu.';
-    if (error.code === 'FEEDBACK_PROVIDER_UNAVAILABLE') return 'Dịch vụ chấm AI chưa sẵn sàng.';
-    if (error.status === 0 || error.status === 409 || error.code === 'INVALID_FEEDBACK_RESPONSE') {
-      return error.message;
-    }
-  }
-  return 'Chưa đọc được trạng thái chấm AI. Hãy kiểm tra kết nối rồi thử lại.';
-}
-
-function gradingUnavailable(error: unknown) {
-  return error instanceof ApiError && (error.status === 0 || error.status === 429 || error.status >= 500);
-}
-
 function jobDescription(job: Job, hasContent: boolean, exhausted: boolean) {
   switch (job.status) {
     case 'NOT_REQUESTED': return !hasContent ? 'Bài chưa có nội dung đã lưu để chấm.' : exhausted ? 'Bạn đã hết lượt chấm.'
       : job.mode === 'WRITING_TEXT' ? 'Dùng 1 lượt để chấm bài viết bằng AI.'
-        : 'Dùng 1 lượt để phiên âm và chấm bản chép lời bằng AI.';
+        : 'Dùng 1 lượt để phiên âm, chấm bản chép lời và bản ghi âm bằng AI.';
     case 'QUEUED': return 'Yêu cầu đã lưu và đang chờ xử lý.';
     case 'PROCESSING': return job.mode === 'SPEAKING_TRANSCRIPT'
-      ? job.transcripts ? 'AI đang chấm bản chép lời.' : 'Đang phiên âm bản ghi.'
+      ? job.transcripts ? 'AI đang chấm bản chép lời và bản ghi âm.' : 'Đang phiên âm bản ghi.'
       : 'Hệ thống đang chấm bài đã lưu.';
     case 'RETRY_SCHEDULED': return `${failureReasons[job.reason]} Dự kiến thử lại lúc ${retryDate.format(new Date(job.retryAt))}.`;
     case 'FAILED': return job.mode === 'WRITING_TEXT' && job.retryable
@@ -101,8 +83,10 @@ function EvidenceItem({ evidence, playback, play }: {
   </li>;
 }
 
-export function JobResult({ result, mode, attempt }: { result: Result; mode: Mode; attempt: string }) {
+export function JobResult({ result, mode, attempt, showBand = true }: { result: Result; mode: Mode; attempt: string; showBand?: boolean }) {
   const writing = mode === 'WRITING_TEXT';
+  // Job transcript có chỉ báo `speaking` là chấm gộp (cả bản ghi âm); không có thì chỉ chấm bản chép lời.
+  const transcriptOnly = mode === 'SPEAKING_TRANSCRIPT' && !result.speaking;
   const part = writing ? 'Task' : 'Part';
   const [selected, setSelected] = useState(() => new URLSearchParams(location.hash.split('?')[1]).get('aiTask'));
   const current = result.groups.find(group => group.sectionNumber?.toString() === selected) ?? result.groups[0];
@@ -156,7 +140,7 @@ export function JobResult({ result, mode, attempt }: { result: Result; mode: Mod
     <section className={panel} aria-label="Tóm tắt kết quả">
       <h2 className="m-0 text-base font-semibold">Tóm tắt kết quả</h2>
       {result.writing && <p className={`${hint} mt-1`}>{result.writing.form === 'ACADEMIC' ? 'Academic' : 'General Training'} · Đề v{result.writing.examVersion}</p>}
-      {result.overallBand !== null && <p className="m-0 mt-2 text-sm">Band toàn bài <strong className="ml-1 tabular-nums">{band.format(result.overallBand)}</strong></p>}
+      {showBand && result.overallBand !== null && <p className="m-0 mt-2 text-sm">Band toàn bài <strong className="ml-1 tabular-nums">{band.format(result.overallBand)}</strong></p>}
       <p className="m-0 mt-2 break-words text-sm leading-relaxed">
         {result.speaking ? 'AI nhận xét riêng bản chép lời và bản ghi âm.' : result.summary}
       </p>
@@ -170,12 +154,12 @@ export function JobResult({ result, mode, attempt }: { result: Result; mode: Mod
       {(result.speaking ? [
         { title: 'Bản chép lời', items: group.criteria.filter(item => item.code === 'LEXICAL_RESOURCE' || item.code === 'GRAMMATICAL_RANGE_ACCURACY') },
         { title: 'Bản ghi âm', items: group.criteria.filter(item => item.code === 'FLUENCY_COHERENCE' || item.code === 'PRONUNCIATION') },
-      ] : [{ title: '', items: mode === 'SPEAKING_TRANSCRIPT'
+      ] : [{ title: '', items: transcriptOnly
         ? group.criteria.filter(item => item.code !== 'PRONUNCIATION') : group.criteria }]).map(({ title, items }) => <div key={title} className="mt-3">
         {title && <h3 className="m-0 mb-2 text-sm font-semibold">{title}</h3>}
         <dl className="m-0 overflow-hidden rounded-xl border border-solid border-[var(--ui-line)]">
           {items.map(item => {
-            const coherenceOnly = mode === 'SPEAKING_TRANSCRIPT' && item.code === 'FLUENCY_COHERENCE';
+            const coherenceOnly = transcriptOnly && item.code === 'FLUENCY_COHERENCE';
             return <div key={item.code}
             className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 border-0 border-t border-solid border-[var(--ui-line-soft)] px-3 py-3 first:border-t-0">
             <dt className="text-sm font-semibold">{coherenceOnly ? 'Mạch ý' : criteria[item.code]}</dt>
@@ -217,184 +201,26 @@ export function TranscriptPanel({ rows, legacy }: { rows: TranscriptSource[]; le
   </section>;
 }
 
-export default function AiFeedback({ attempt, writing, hasContent, onTeacherGrading }: {
-  attempt: string; writing: boolean; hasContent: boolean; onTeacherGrading?: () => void;
+type Feedback = ReturnType<typeof useAiFeedback>;
+
+/**
+ * Phần hiển thị của chấm AI (trạng thái, kết quả, kết quả cũ). Các nút hành động nằm ở trang chứa nó;
+ * ở đây chỉ có nút phụ ngay trong nội dung: phiên âm lại bản chép lời cũ và kiểm tra lại khi lỗi.
+ */
+export default function AiFeedbackBody({ attempt, feedback, writing, hasContent, showBand = true, onTeacherGrading }: {
+  attempt: string; feedback: Feedback; writing: boolean; hasContent: boolean; showBand?: boolean; onTeacherGrading?: () => void;
 }) {
-  const balance = useGradingBalance(true);
-  const [restoration, setRestoration] = useState<Job>();
-  const [archiveRows, setArchiveRows] = useState<TranscriptSource[]>();
-  return <div className="grid min-w-0 gap-3">
-    {balance.credits && <p className={hint}>
-      Còn {balance.credits.free.count} lượt tuần và {balance.credits.bonus.count} lượt bonus, dùng chung với chấm giáo viên.
-    </p>}
-    {writing ? <AiFeedbackJob attempt={attempt} mode="WRITING_TEXT" balance={balance} hasContent={hasContent} /> : <>
-      <AiFeedbackJob attempt={attempt} mode="SPEAKING_TRANSCRIPT" balance={balance} hasContent={hasContent}
-        onAudio={onTeacherGrading} restoration={restoration} setRestoration={setRestoration} archiveRows={archiveRows} />
-      <AiFeedbackJob attempt={attempt} mode="SPEAKING_AZURE" balance={balance} />
-      <AiFeedbackJob attempt={attempt} mode="SPEAKING_AUDIO" balance={balance} setArchiveRows={setArchiveRows} />
-    </>}
-  </div>;
-}
-
-function AiFeedbackJob({ attempt, mode, balance, hasContent = false, onAudio, restoration, setRestoration, archiveRows, setArchiveRows }: {
-  attempt: string; mode: Mode; balance: ReturnType<typeof useGradingBalance>; hasContent?: boolean; onAudio?: () => void;
-  restoration?: Job; setRestoration?: (job: Job | undefined) => void;
-  archiveRows?: TranscriptSource[]; setArchiveRows?: (rows: TranscriptSource[] | undefined) => void;
-}) {
-  const [job, setJob] = useState<Job>();
-  const [restoreError, setRestoreError] = useState('');
-  const [reading, setReading] = useState(true);
-  const [sending, setSending] = useState(false);
-  const [readError, setReadError] = useState('');
-  const [sendError, setSendError] = useState('');
-  const [showFailure, setShowFailure] = useState(false);
-  const [check, setCheck] = useState(0);
-  const [visible, setVisible] = useState(!document.hidden);
-  const submitting = useRef(false);
-  const shownFailedJob = useRef<string | null>(null);
-  const archived = mode === 'SPEAKING_AUDIO' || mode === 'SPEAKING_AZURE';
-  const exhausted = !!balance.credits && balance.credits.free.count + balance.credits.bonus.count === 0;
-
-  useEffect(() => {
-    const syncVisibility = () => setVisible(!document.hidden);
-    const restore = (event: PageTransitionEvent) => { if (event.persisted) setCheck(value => value + 1); };
-    document.addEventListener('visibilitychange', syncVisibility);
-    window.addEventListener('pageshow', restore);
-    return () => {
-      document.removeEventListener('visibilitychange', syncVisibility);
-      window.removeEventListener('pageshow', restore);
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!visible || sending) return;
-    let current = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let retries = 0;
-    let restorationReadFailures = 0;
-    async function read() {
-      if (document.hidden) return;
-      try {
-        const next = await fetchJob(attempt, mode);
-        if (!current) return;
-        retries = 0;
-        setJob(next);
-        const savedArchiveRows = 'transcripts' in next ? next.transcripts : undefined;
-        setArchiveRows?.(savedArchiveRows?.length ? savedArchiveRows : 'previousTranscript' in next ? next.previousTranscript?.transcripts : undefined);
-        setReadError('');
-        if (!archived && next.status === 'FAILED' && !(next.mode === 'WRITING_TEXT' && next.reason === 'BUDGET_EXHAUSTED') &&
-          shownFailedJob.current !== `${next.jobId}:${next.updatedAt}`) {
-          shownFailedJob.current = `${next.jobId}:${next.updatedAt}`;
-          setShowFailure(true);
-        } else if (next.status !== 'FAILED' && next.status !== 'NOT_REQUESTED') {
-          setShowFailure(false);
-        }
-        if (next.status !== 'NOT_REQUESTED') setSendError('');
-        let delay = archived ? undefined : pollDelay(next);
-        const hasTranscript = 'transcripts' in next && next.transcripts?.some(row => row.text);
-        if (mode === 'SPEAKING_TRANSCRIPT' && (!hasContent || next.status === 'EXPIRED' || hasTranscript)) {
-          setRestoration?.(undefined);
-          setRestoreError('');
-        } else if (mode === 'SPEAKING_TRANSCRIPT' && delay === undefined) {
-          try {
-            const saved = await fetchJob(attempt, 'SPEAKING_RETRANSCRIPTION');
-            if (!current) return;
-            restorationReadFailures = 0;
-            if (saved.status !== 'NOT_REQUESTED') setRestoreError('');
-            setRestoration?.(saved);
-            delay = pollDelay(saved);
-          } catch (error) {
-            if (!current) return;
-            if (error instanceof ApiError && (error.status === 404 || error.status === 410)) setRestoration?.(undefined);
-            else if (restorationReadFailures++ < 3) delay = 3000;
-            else setRestoreError('Chưa kiểm tra được bản chép lời phiên âm lại.');
-          }
-        }
-        if (delay !== undefined) timer = setTimeout(() => void read(), delay);
-      } catch (error) {
-        if (!current) return;
-        if (!archived && error instanceof ApiError && (error.status === 0 || (error.status >= 500 && error.code !== 'INVALID_FEEDBACK_RESPONSE')) && retries < 3) {
-          setReadError('Mất kết nối khi đọc trạng thái. Hệ thống sẽ tự kiểm tra lại.');
-          const delay = 2000 * 2 ** retries;
-          retries++;
-          timer = setTimeout(() => void read(), delay);
-          return;
-        }
-        setJob(undefined);
-        setArchiveRows?.(undefined);
-        setRestoration?.(undefined);
-        setReadError(describeError(error));
-        if (!archived && gradingUnavailable(error)) setShowFailure(true);
-      } finally {
-        if (current) setReading(false);
-      }
-    }
-    void read();
-    return () => { current = false; clearTimeout(timer); };
-  }, [attempt, mode, archived, hasContent, check, sending, visible, setRestoration, setArchiveRows]);
-
-  function readAgain() {
-    balance.reload();
-    setSendError('');
-    setRestoreError('');
-    setReading(true);
-    setCheck(value => value + 1);
-  }
-
-  const canRestore = restoration?.status === 'NOT_REQUESTED';
-  const canSend = !restoration && !archived && hasContent && job?.status === 'NOT_REQUESTED' && !exhausted;
-  const retryFailedAt = hasContent && job?.mode === 'WRITING_TEXT' && job.status === 'FAILED' && job.retryable ? job.updatedAt : undefined;
-
-  async function submit() {
-    if (!job || (!canSend && !canRestore && !retryFailedAt) || submitting.current || reading || readError) return;
-    submitting.current = true;
-    setSending(true);
-    setSendError('');
-    setRestoreError('');
-    try {
-      if (canRestore) setRestoration?.(await fetchJob(attempt, 'SPEAKING_RETRANSCRIPTION', true));
-      else setJob(await fetchJob(attempt, mode, true, retryFailedAt));
-    } catch (error) {
-      if (canRestore) setRestoreError(describeError(error));
-      else {
-        setSendError(describeError(error));
-        if (gradingUnavailable(error)) setShowFailure(true);
-      }
-    } finally {
-      if (!canRestore) balance.reload();
-      submitting.current = false;
-      setSending(false);
-    }
-  }
-
-  const writing = mode === 'WRITING_TEXT';
+  const { main, restoration, archiveRows, legacyAudio, legacyAzure } = feedback;
+  const { job, reading, sending, readError, sendError, restoreError, canRestore, retryFailedAt, exhausted } = main;
   const result = job && 'result' in job ? job.result : null;
-  const transcripts = job && 'transcripts' in job ? job.transcripts : undefined;
-  const previousTranscript = job && 'previousTranscript' in job ? job.previousTranscript : undefined;
-  const restored = restoration && 'transcripts' in restoration ? restoration.transcripts : undefined;
   const scope = !job ? '' : job.scope.kind === 'FULL_SKILL' ? 'Toàn bài'
     : job.scope.sections.map(section => `${writing ? 'Task' : 'Part'} ${section}`).join(' · ');
-  const buttonLabel = writing ? 'Gửi chấm AI' : 'Chấm bản chép lời';
-  if (archived) {
-    if (!job || (!result && !previousTranscript)) return null;
-    return <details className={panel}>
-      <summary className="cursor-pointer text-sm font-semibold">
-        {mode === 'SPEAKING_AZURE' ? 'Điểm bản ghi âm trước đây'
-          : result ? 'Kết quả chấm kết hợp trước đây' : 'Nhận xét bản chép lời trước đây'}
-      </summary>
-      <div className="mt-3 grid min-w-0 gap-3">
-        {result && <JobResult result={result} mode={mode} attempt={attempt} />}
-        {previousTranscript && <JobResult result={previousTranscript.result} mode="SPEAKING_TRANSCRIPT" attempt={attempt} />}
-      </div>
-    </details>;
-  }
-  const transcriptByQuestion = new Map<string, TranscriptSource>();
-  for (const row of [...(archiveRows ?? []), ...(restored ?? []), ...(transcripts ?? [])]) {
-    if (row.text || !transcriptByQuestion.get(row.questionId)?.text) transcriptByQuestion.set(row.questionId, row);
-  }
-  const transcriptRows = [...transcriptByQuestion.values()].sort((a, b) => compareRecordingIds(a.questionId, b.questionId));
   const showRefresh = !!(readError || sendError || restoreError || (job && (pollDelay(job) !== undefined || (job.status === 'FAILED' && !retryFailedAt))) ||
     (restoration && pollDelay(restoration) !== undefined));
+  const error = readError || sendError || restoreError;
+  const legacyResult = (legacyAudio && 'result' in legacyAudio ? legacyAudio.result : null);
+  const legacyBefore = legacyAudio && 'previousTranscript' in legacyAudio ? legacyAudio.previousTranscript : undefined;
+  const legacyAzureResult = legacyAzure && 'result' in legacyAzure ? legacyAzure.result : null;
 
   return <div className="grid min-w-0 gap-3">
     <section className={`${panel} grid gap-3`} aria-label="Trạng thái chấm AI">
@@ -409,29 +235,40 @@ function AiFeedbackJob({ attempt, mode, balance, hasContent = false, onAudio, re
                   : restoration.status === 'EXPIRED' ? 'Bản ghi đã hết hạn lưu.' : 'Đang phiên âm lại bản ghi.'}
         </p> : job && <p className={`${hint} mt-1`}>{jobDescription(job, hasContent, exhausted)}</p>}
       </div>
-      {(canRestore || job?.status === 'NOT_REQUESTED' || retryFailedAt || onAudio || showRefresh) && <div className="flex flex-wrap gap-2">
-        {canRestore && <Button variant="primary" disabled={sending || reading || !!readError} onClick={() => void submit()}>
+      {(canRestore || showRefresh) && <div className="flex flex-wrap gap-2">
+        {canRestore && <Button variant="primary" disabled={sending || reading || !!readError} onClick={() => void main.submit()}>
           {sending ? 'Đang gửi…' : 'Phiên âm lại bản ghi'}
         </Button>}
-        {!restoration && (job?.status === 'NOT_REQUESTED' || retryFailedAt) && <Button variant="primary"
-          disabled={sending || reading || !!readError || (!canSend && !retryFailedAt)} onClick={() => void submit()}>
-          {sending ? 'Đang gửi…' : retryFailedAt ? 'Chấm lại bằng AI' : buttonLabel}
-        </Button>}
-        {onAudio && <Button onClick={onAudio}>Chấm bản ghi âm</Button>}
-        {showRefresh && <Button disabled={sending || reading} onClick={readAgain}>
+        {showRefresh && <Button disabled={sending || reading} onClick={main.readAgain}>
           {reading ? 'Đang kiểm tra…' : 'Kiểm tra lại'}
         </Button>}
       </div>}
-      {(readError || sendError || restoreError) && <p role="alert" className="m-0 text-sm text-[var(--ui-danger)]">{readError || sendError || restoreError}</p>}
+      {error && <p role="alert" className="m-0 text-sm text-[var(--ui-danger)]">{error}</p>}
     </section>
-    {!writing && hasContent && (transcriptRows.length > 0 || result) && <TranscriptPanel rows={transcriptRows} legacy={!!result} />}
-    {job && result && <JobResult key={job.jobId} result={result} mode={job.mode} attempt={attempt} />}
-    <ConfirmDialog open={showFailure} onClose={() => setShowFailure(false)}
-      onConfirm={() => navigate('MyWS')} label="Chấm AI đang gặp sự cố" title="Chấm AI đang gặp sự cố"
-      icon={<Icon name="sparkles" size={20} />} tone="warning" cancelLabel="Đóng" confirmLabel="Mở lịch sử bài làm">
+    {job && result && <JobResult key={job.jobId} result={result} mode={job.mode} attempt={attempt} showBand={showBand} />}
+    {(legacyResult || legacyBefore || legacyAzureResult) && <details className={panel}>
+      <summary className="cursor-pointer text-sm font-semibold">Kết quả chấm AI trước đây</summary>
+      <div className="mt-3 grid min-w-0 gap-3">
+        {legacyResult && <JobResult result={legacyResult} mode="SPEAKING_AUDIO" attempt={attempt} />}
+        {legacyBefore && <JobResult result={legacyBefore.result} mode="SPEAKING_TRANSCRIPT" attempt={attempt} />}
+        {legacyAzureResult && <JobResult result={legacyAzureResult} mode="SPEAKING_AZURE" attempt={attempt} />}
+      </div>
+    </details>}
+    <ConfirmDialog open={main.showFailure} onClose={() => main.setShowFailure(false)}
+      onConfirm={onTeacherGrading ? () => { main.setShowFailure(false); onTeacherGrading(); } : undefined}
+      info={!onTeacherGrading} label="Chấm AI đang gặp sự cố" title="Chấm AI đang gặp sự cố"
+      icon={<Icon name="sparkles" size={20} />} tone="warning" cancelLabel="Đóng" confirmLabel="Gửi Giáo viên chấm">
       {job?.status === 'FAILED' && job.reason === 'QUOTA_LIMIT'
-        ? 'Dịch vụ chấm AI đã chạm hạn mức. Vui lòng gửi bài cho giáo viên chấm.'
-        : 'Bạn có thể mở lịch sử bài làm và gửi bài này cho giáo viên chấm.'}
+        ? 'Dịch vụ chấm AI đã chạm hạn mức. Bạn có thể gửi bài cho Giáo viên chấm.'
+        : 'Bạn có thể thử lại sau hoặc gửi bài này cho Giáo viên chấm.'}
     </ConfirmDialog>
   </div>;
+}
+
+/** Bản chép lời đã gom từ mọi nguồn của bài (dùng ở khung "bài đã làm"). */
+export function savedTranscripts(feedback: Feedback) {
+  const { main, restoration, archiveRows } = feedback;
+  return mergeTranscripts(archiveRows,
+    restoration && 'transcripts' in restoration ? restoration.transcripts : undefined,
+    main.job && 'transcripts' in main.job ? main.job.transcripts : undefined);
 }

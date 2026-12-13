@@ -1,12 +1,11 @@
 import { useMemo, useState } from 'react';
 import { navigate } from '../../lib/auth/auth';
 import PageLink from '../../components/navigation/PageLink';
-import AttemptRecordingsPopup from '../../components/attempts/AttemptRecordingsPopup';
-import WritingTextPopup from '../../components/attempts/WritingTextPopup';
 import { ConfirmDialog, Icon, MenuButton, type MenuButtonItem } from '../../components/shared/ui';
 import { downloadRecordingsZip, RecordingDownloadError } from '../../lib/attempts/recording-download';
 import { downloadWritingDocx, writingContentError } from '../../lib/attempts/writing-download';
 import { errorStatus, requestGrading } from '../../lib/attempts/skill-attempts-api';
+import { AI_BAND_LABEL } from '../../lib/grading/band-summary';
 import { cancellationText, formatGradingDate, gradingStatusName, useGradingBalance } from '../../lib/grading/grading';
 import { learnerResultPath } from '../../lib/grading/review';
 import { skillNames, useStudyResults, type LearnerSkill, type StudyResult } from '../../lib/learner/study-overview';
@@ -24,18 +23,16 @@ const retentionRules = [
   ['Đã có kết quả', '14 ngày từ lúc công bố'],
 ] as const;
 
-type HistoryRow = { id: string; title: string; completedAt: string; skill: LearnerSkill; sections?: number[] | null;
+type HistoryRow = { id: string; title: string; band?: number | null; bandSource?: StudyResult['bandSource']; completedAt: string; skill: LearnerSkill; sections?: number[] | null;
   view: WsRowView; grading?: StudyResult['grading']; contentStatus?: StudyResult['contentStatus']; attemptMode?: StudyResult['attemptMode'] };
 type Notice = { tone: 'info' | 'ok' | 'error'; text: string };
 
-const menuIcons = { listen: 'play', 'download-audio': 'download', 'view-text': 'eye', 'download-docx': 'download' } as const;
+const menuIcons = { open: 'eye', 'download-audio': 'download', 'download-docx': 'download' } as const;
 
 export default function MyWS() {
   const compact = useCompact();
   const result = useStudyResults({ kind: 'all', group: 'WS', limit: 15 });
   const balance = useGradingBalance(true);
-  const [listenRow, setListenRow] = useState<HistoryRow>();
-  const [textRow, setTextRow] = useState<HistoryRow>();
   const [confirmRow, setConfirmRow] = useState<{ row: HistoryRow; action: WsAction }>();
   const [busy, setBusy] = useState<{ id: string; text: string }>();
   const [notice, setNotice] = useState<Notice>();
@@ -44,9 +41,7 @@ export default function MyWS() {
 
   function run(row: HistoryRow, action: WsAction) {
     if (busy) return;
-    if (action.kind === 'view') navigate(learnerResultPath(row.id));
-    else if (action.kind === 'listen') setListenRow(row);
-    else if (action.kind === 'view-text') setTextRow(row);
+    if (action.kind === 'view' || action.kind === 'open') navigate(learnerResultPath(row.id));
     else if (action.kind === 'download-audio') void downloadAudio(row);
     else if (action.kind === 'download-docx') void downloadWriting(row);
     else if (action.kind === 'grade' || action.kind === 'regrade') setConfirmRow({ row, action });
@@ -104,6 +99,7 @@ export default function MyWS() {
     {row.grading?.status === 'WAITING_ASSIGNMENT' && row.grading.assignmentDeadlineAt &&
       <small className="block">Đến {formatGradingDate(row.grading.assignmentDeadlineAt)}</small>}
     {row.grading?.status === 'CANCELLED' && <small className="block">{cancellationText(row.grading.cancelReason)}</small>}
+    {row.bandSource === 'AI' && row.band != null && <small className="block">{row.band.toFixed(1)} · {AI_BAND_LABEL}</small>}
   </>;
   const actions = (row: HistoryRow) => {
     const working = busy?.id === row.id;
@@ -179,7 +175,7 @@ export default function MyWS() {
       {rows.length > 0 && (compact
         ? <ul className="ws-card-list" aria-label="Danh sách lịch sử Writing và Speaking">{rows.map(row => <li key={row.id} className="ws-card">
           <div className="ws-card-head">
-            <strong>{row.title}</strong>
+            <PageLink page="ResultWS" query={`attempt=${encodeURIComponent(row.id)}`} className="ws-title-link"><strong>{row.title}</strong></PageLink>
             <time dateTime={row.completedAt}>Hoàn thành {dateTime.format(new Date(row.completedAt))}</time>
             {sectionLabel(row) && <small>{sectionLabel(row)}</small>}
           </div>
@@ -196,7 +192,7 @@ export default function MyWS() {
                 <th scope="col"><span className="ws-sr-only">Thao tác</span></th>
               </tr></thead>
               <tbody>{rows.map(row => <tr key={row.id}>
-                <th scope="row"><strong>{row.title}</strong><time dateTime={row.completedAt}>Hoàn thành {dateTime.format(new Date(row.completedAt))}</time>
+                <th scope="row"><PageLink page="ResultWS" query={`attempt=${encodeURIComponent(row.id)}`} className="ws-title-link"><strong>{row.title}</strong></PageLink><time dateTime={row.completedAt}>Hoàn thành {dateTime.format(new Date(row.completedAt))}</time>
                   {sectionLabel(row) && <small>{sectionLabel(row)}</small>}</th>
                 <td className="ws-col-center">{skillChip(row)}</td>
                 <td className="ws-col-center">{statusChip(row)}</td>
@@ -214,11 +210,6 @@ export default function MyWS() {
       {result.next && !result.error && <button type="button" className="learner-study-button ws-table-more"
         onClick={result.loadMore} disabled={result.loading}>Xem thêm</button>}
     </section>
-
-    {listenRow && <AttemptRecordingsPopup attemptId={listenRow.id} title={listenRow.title} onClose={() => setListenRow(undefined)} />}
-
-    {textRow && <WritingTextPopup attemptId={textRow.id} title={textRow.title} onClose={() => setTextRow(undefined)} />}
-
 
     <ConfirmDialog open={!!confirmRow} onClose={() => setConfirmRow(undefined)} label="Xác nhận gửi yêu cầu chấm"
       icon={<Icon name="send" size={20} />} title={confirmRow?.action.label ?? ''} confirmLabel="Gửi yêu cầu"

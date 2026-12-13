@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import PageLink from '../navigation/PageLink';
 import { ConfirmDialog, Icon } from '../shared/ui';
 import { errorStatus, requestGrading } from '../../lib/attempts/skill-attempts-api';
+import { AI_BAND_LABEL } from '../../lib/grading/band-summary';
 import { gradingStatusName } from '../../lib/grading/grading';
 import { skillNames, useStudyResults, type LearnerSkill, type StudyResult } from '../../lib/learner/study-overview';
 import { describeWsRow, wsSectionsLabel, type WsAction, type WsRowView } from '../../lib/learner/ws-history';
@@ -41,8 +42,10 @@ function wsTone(view: WsRowView): Tone {
 
 function resultCell(row: Row): { text: string; tone: Tone; sub: string | null } {
   if (row.view) {
-    const text = row.view.outcome === 'published' && row.band !== null ? `Đã có kết quả · ${formatBand(row.band)}` : row.view.status;
-    return { text, tone: wsTone(row.view), sub: null };
+    const aiOnly = row.bandSource === 'AI' && row.band !== null && row.view.outcome !== 'published';
+    const text = row.view.outcome === 'published' && row.band !== null ? `Đã có kết quả · ${formatBand(row.band)}`
+      : aiOnly ? `${row.view.status} · ${formatBand(row.band!)}` : row.view.status;
+    return { text, tone: wsTone(row.view), sub: aiOnly ? AI_BAND_LABEL : null };
   }
   const count = row.correct !== null && row.total !== null ? `${row.correct}/${row.total} câu` : null;
   if (row.band !== null) return { text: `Band ${formatBand(row.band)}`, tone: 'green', sub: count };
@@ -120,7 +123,8 @@ export default function HistoryPreview() {
           const cell = resultCell(row);
           const theme = skillTheme[row.skill];
           return <tr key={row.id}>
-            <th scope="row"><strong>{row.title}</strong>
+            <th scope="row"><PageLink page={row.view ? 'ResultWS' : 'ResultLR'} query={`attempt=${encodeURIComponent(row.id)}`}
+              style={{ color: 'inherit', textDecoration: 'none' }}><strong>{row.title}</strong></PageLink>
               <time dateTime={row.completedAt}>Hoàn thành {dateTime.format(new Date(row.completedAt))}</time></th>
             <td><span className="pf-chip" style={{ background: theme.bg, color: theme.fg }}>{skillChipLabel(row.skill, row.form)}</span></td>
             <td style={{ whiteSpace: 'nowrap' }}>{scopeLabel(row)}</td>

@@ -40,7 +40,7 @@ test('W/S đã lưu: quyền, phạm vi, đếm phiên và chạy lại job dọ
     for (const file of ['01_tao_cau_truc_moi.sql', '14_learner_study_history.sql', '15_learner_activity.sql',
       '16_learner_checkins.sql', '26_speaking_attempts.sql', '30_ai_feedback_jobs.sql', '31_ai_feedback_worker.sql', '32_ai_feedback_gemini_budget.sql',
       '33_weekly_grading_credits.sql', '34_ai_feedback_previous_transcript.sql', '35_ai_feedback_jobs_by_mode.sql',
-      '36_ai_feedback_speaking_transcript.sql', '37_ai_feedback_repeat_transcription.sql']) {
+      '36_ai_feedback_speaking_transcript.sql', '37_ai_feedback_repeat_transcription.sql', '38_ai_feedback_retained_band.sql']) {
       await db.exec(await readFile(new URL('../../docs/csdl/' + file, import.meta.url), 'utf8'));
     }
     function client(engine) {
@@ -167,7 +167,8 @@ test('W/S đã lưu: quyền, phạm vi, đếm phiên và chạy lại job dọ
     assert.deepEqual(recentItems.map(({ id, band, accuracy, recordingCount }) => ({ id, band, accuracy, recordingCount })),
       [{ id: s, band: null, accuracy: null, recordingCount: 1 }]);
     assert.deepEqual((await readLearnerResults(sql, other, recent)).items, []);
-    assert.deepEqual((await readLearnerResults(sql, owner, { kind: 'all' })).items, []);
+    assert.deepEqual((await readLearnerResults(sql, owner, { kind: 'all' })).items.map(row => row.skill).sort(), ['SPEAKING', 'WRITING']);
+    assert.deepEqual((await readLearnerResults(sql, owner, { kind: 'all', skill: 'WRITING' })).items.map(row => row.skill), ['WRITING']);
     const history = () => readLearnerResults(sql, owner, { kind: 'all', group: 'WS' });
     assert.deepEqual((await history()).items.map(row => [row.skill, row.scope, row.sections]).sort(),
       [['SPEAKING', 'FULL_SKILL', [1, 3]], ['WRITING', 'FULL_SKILL', [2]]]);
@@ -904,7 +905,7 @@ test('W/S đã lưu: quyền, phạm vi, đếm phiên và chạy lại job dọ
             const restarted = queue(async job => { recovered++; assert.equal(job.id, id); return noEvidence; });
             await restarted.runOnce();
             assert.equal(recovered, 0);
-            advance(150_001);
+            advance(390_001);
             await restarted.runOnce();
             assert.equal(recovered, 1);
             const finished = await row();
@@ -967,6 +968,24 @@ test('W/S đã lưu: quyền, phạm vi, đếm phiên và chạy lại job dọ
             assert.deepEqual(expired.details, {});
             await queue(async () => assert.fail('Không được nhận lại job hết hạn')).runOnce();
             assert.deepEqual(await row(), expired);
+          } finally { await db.query('UPDATE public.skill_attempts SET content_expires_at=$2 WHERE id=$1', [id, original]); }
+        });
+
+        await workerTest.test('hết hạn nội dung giữ band tổng và điểm tiêu chí, bỏ nhận xét và dẫn chứng', async () => {
+          await enqueue();
+          const details = { result: { overallBand: 6.5, summary: 'Nhận xét riêng', groups: [{ sectionNumber: 1, band: 6.5,
+            criteria: [{ code: 'LEXICAL_RESOURCE', score: 7, comment: 'Bí mật', evidence: [{ kind: 'TRANSCRIPT_QUOTE', quote: 'x' }] }] }] } };
+          await db.query("UPDATE public.ai_feedback_jobs SET status='COMPLETED', details=$2::jsonb, lease_until=NULL WHERE id=$1", [(await row()).id, JSON.stringify(details)]);
+          const original = (await repo.getAttempt(id)).contentExpiresAt;
+          await db.query('UPDATE public.skill_attempts SET content_expires_at=$2 WHERE id=$1', [id, clock()]);
+          try {
+            await queue(async () => assert.fail('Không được nhận job')).runOnce();
+            const expired = (await db.query('SELECT status, details, retained_band FROM public.ai_feedback_jobs WHERE skill_attempt_id=$1 AND mode=$2', [id, 'SPEAKING_TRANSCRIPT'])).rows[0];
+            assert.equal(expired.status, 'EXPIRED');
+            assert.deepEqual(expired.details, {});
+            assert.equal(expired.retained_band.overallBand, 6.5);
+            assert.deepEqual(expired.retained_band.groups, [{ sectionNumber: 1, band: 6.5, criteria: [{ code: 'LEXICAL_RESOURCE', score: 7 }] }]);
+            assert.equal(JSON.stringify(expired.retained_band).includes('Bí mật'), false);
           } finally { await db.query('UPDATE public.skill_attempts SET content_expires_at=$2 WHERE id=$1', [id, original]); }
         });
 

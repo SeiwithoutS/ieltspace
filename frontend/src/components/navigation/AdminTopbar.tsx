@@ -55,6 +55,10 @@ class AdminTopbar extends React.Component<AdminTopbarProps, State> {
 
   handleCrumbClick(e: React.MouseEvent, c: Crumb) {
     e.preventDefault();
+    if (c.onSelect) {
+      c.onSelect();
+      return;
+    }
     if (!c.page) return;
     const q = c.params ? '?' + new URLSearchParams(c.params).toString() : '';
     const target = c.page + q;

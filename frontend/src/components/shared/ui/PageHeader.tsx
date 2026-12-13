@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 // `lead` (ví dụ ảnh bìa) và `meta` (nhãn, dòng phụ dưới tiêu đề) dùng cho trang chi tiết.
 export default function PageHeader({
   title,
+  titleAside,
   description,
   back,
   actions,
@@ -12,6 +13,8 @@ export default function PageHeader({
   className,
 }: {
   title: ReactNode;
+  // Nút đứng cạnh tiêu đề (ví dụ bút sửa tên), nằm ngoài h1 để không làm dài tên truy cập của tiêu đề.
+  titleAside?: ReactNode;
   description?: ReactNode;
   back?: ReactNode;
   actions?: ReactNode;
@@ -34,7 +37,14 @@ export default function PageHeader({
       >
         {lead}
         <div className="ui-pageheader__main">
-          <h1 className="ui-pageheader__title">{title}</h1>
+          {titleAside ? (
+            <div className="ui-pageheader__titlerow">
+              <h1 className="ui-pageheader__title">{title}</h1>
+              {titleAside}
+            </div>
+          ) : (
+            <h1 className="ui-pageheader__title">{title}</h1>
+          )}
           {description ? (
             <div className="ui-pageheader__desc">{description}</div>
           ) : null}

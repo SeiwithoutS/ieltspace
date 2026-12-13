@@ -65,7 +65,7 @@
   gap: 10px;
   margin: 16px 0;
 }
-.vocabulary :is(button, input:not([type="file"]), select, textarea):where(:not(.ui-btn, .ui-control, .ui-seg__item, .ui-dlg__close, .ui-coverpick__preset)),
+.vocabulary :is(button, input:not([type="file"]), select, textarea):where(:not(.ui-btn, .ui-control, .ui-seg__item, .ui-dlg__close, .ui-coverpick__preset, .ui-editcover__cam)),
 .word-tools a {
   font: inherit;
   font-size: 14px;
@@ -315,7 +315,7 @@
 .word-note label { font-size: 13px; color: var(--muted); }
 .word-note textarea { margin-top: 8px; min-height: 80px; resize: vertical; }
 .word-note .word-tools { margin: 8px 0 0; }
-.vocabulary button:hover:where(:not(.ui-btn, .ui-seg__item, .ui-dlg__close, .ui-coverpick__preset)) { filter: brightness(.97); }
+.vocabulary button:hover:where(:not(.ui-btn, .ui-seg__item, .ui-dlg__close, .ui-coverpick__preset, .ui-editcover__cam)) { filter: brightness(.97); }
 .word-fields { margin-top: 16px; }
 .vocabulary .word-tools a { text-decoration: none; color: var(--accent); }
 @media(max-width: 700px) {
@@ -344,21 +344,15 @@
 @media(max-width: 600px) { .vocab-search { width: 100%; } .vocab-library-banner .vocabulary { padding-block: 24px; } }
 
 .word-fields label, .word-fields input { min-width: 0; }
-.vocab-editor-row .word-fields input { width: 100%; box-sizing: border-box; }
 .set-cover-image { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .cover-preview { aspect-ratio:3/2; border:1px dashed var(--line); border-radius:12px; display:grid; place-items:center; color:var(--muted); }
 .cover-preview img { width:100%; height:100%; object-fit:cover; border-radius:inherit; }
-.vocab-editor-row .word-fields { grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px 16px; }
-@media(max-width:800px) { .vocab-editor-row .word-fields {grid-template-columns:repeat(2,minmax(0,1fr));} }
-@media(max-width:480px) { .vocab-editor-row .word-fields {grid-template-columns:1fr;} }
 .word-image { width:88px; flex:none; }
 .word-image > img,.word-image-button > img { width:100%; height:88px; object-fit:cover; border-radius:12px; display:block; }
 .vocabulary .word-image-button { position:relative; display:block; width:100%; padding:0; border:0; background:var(--soft); border-radius:12px; }
 .word-image-hint { position:absolute; inset:auto 0 0; padding:4px; border-radius:0 0 12px 12px; background:#352637dd; color:white; font-size:11px; }
 .image-credit { display:block; font-size:10px; line-height:1.5; margin-top:6px; overflow-wrap:anywhere; }
 .word-media-editor { min-width:0; overflow:visible; }
-.vocab-editor-row .word-fields { padding:4px; }
-.vocab-editor-row .word-fields :is(input,select,textarea):focus { outline:2px solid var(--accent); outline-offset:-2px; box-shadow:none; }
 .word-fields select { min-width:0; width:100%; text-overflow:ellipsis; }
 .word-image-options { display:flex; flex-wrap:wrap; gap:12px; padding:4px; }
 .word-image-options > div { width:100px; }

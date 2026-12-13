@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { WordImage } from "./WordImage";
 import { WordCefrTag } from "./WordCefrTag";
+import { playWordAudio } from "../../lib/vocabulary/play-word-audio";
 import { type Word } from "../../data/vocabulary";
 export function WordCard({
   entry,
@@ -15,36 +16,8 @@ export function WordCard({
   useEffect(() => {
     setError("");
   }, [entry.image, entry.audio, entry.audioUs, entry.audioUk]);
-  async function pronounce(accent: "US" | "UK", player: HTMLAudioElement) {
-    setError("");
-    document.querySelectorAll("audio").forEach((audio) => audio.pause());
-    window.speechSynthesis?.cancel();
-    const suffix = new RegExp("-" + (accent === "US" ? "us" : "(uk|gb)") + "[.]mp3(?:[?#]|$)", "i");
-    const selected = entry.audioCandidates?.find(item => item.url === entry.audio);
-    const recording = (accent === "US" ? entry.audioUs : entry.audioUk) || (selected?.accent === accent || suffix.test(entry.audio) ? entry.audio : entry.audioCandidates?.find(item => item.accent === accent)?.url);
-    if (recording) {
-      player.src = recording;
-      try {
-        await player.play();
-        return;
-      } catch {
-        // Fall back to the matching system voice when the recording is unavailable.
-      }
-    }
-    const lang = accent === "US" ? "en-US" : "en-GB";
-    const synth = window.speechSynthesis;
-    const voice = synth?.getVoices().find((item) => item.lang.replace("_", "-").toLowerCase() === lang.toLowerCase());
-    if (!voice) {
-      setError(`Thiết bị chưa có giọng ${accent} để phát từ này.`);
-      return;
-    }
-    const phrase = new SpeechSynthesisUtterance(entry.word);
-    phrase.lang = lang;
-    phrase.voice = voice;
-    phrase.onerror = (event) => {
-      if (event.error !== "interrupted" && event.error !== "canceled") setError("Chưa phát được audio.");
-    };
-    synth.speak(phrase);
+  function pronounce(accent: "US" | "UK", player: HTMLAudioElement) {
+    return playWordAudio(entry, accent, player, setError);
   }
   useEffect(() => {
     window.speechSynthesis?.getVoices();

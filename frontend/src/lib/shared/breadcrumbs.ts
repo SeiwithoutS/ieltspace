@@ -2,6 +2,8 @@ export type Crumb = {
   label: string;
   page?: string;
   params?: Record<string, string>;
+  // Trang một route nhưng nhiều màn con: bấm crumb chạy hàm này thay vì điều hướng.
+  onSelect?: () => void;
 };
 
 export const CRUMB_PAGES: Record<string, string> = {

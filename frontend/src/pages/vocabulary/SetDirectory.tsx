@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState } from "react";
 import {
   Button,
   Chip,
@@ -7,16 +7,13 @@ import {
   CoverThumb,
   DataCard,
   DataTable,
-  Dialog,
-  DialogBody,
-  DialogFoot,
-  DialogHead,
   EmptyState,
   FilterBar,
   Icon,
   PageHeader,
   SearchField,
   SegmentedTabs,
+  SetInfoDialog,
   StatCard,
   StatGrid,
   TextField,
@@ -378,8 +375,7 @@ export function SetForm({
     tried && coverUrl && !/^https?:\/\/\S+$/i.test(coverUrl)
       ? "Nhập URL hợp lệ, bắt đầu bằng http:// hoặc https://."
       : "";
-  async function submit(event: FormEvent) {
-    event.preventDefault();
+  async function submit() {
     if (saving || uploading) return;
     const title = editing.title.trim();
     if (!title || (coverUrl && !/^https?:\/\/\S+$/i.test(coverUrl))) {
@@ -410,151 +406,117 @@ export function SetForm({
   }
 
   return (
-    <Dialog
-      open
-      onClose={close}
+    <SetInfoDialog
       label={editing.id ? "Sửa bộ từ" : "Tạo bộ từ mới"}
-      width={660}
-    >
-      <DialogBody as="form" onSubmit={submit}>
-        <DialogHead
-          title={editing.id ? "Sửa bộ từ" : "Tạo bộ từ"}
-          description={
-            editing.id
-              ? "Cập nhật thông tin bộ từ."
-              : "Bộ mới ở trạng thái Bản nháp. Thêm từ sau khi tạo bộ."
-          }
-          onClose={close}
-        />
-        <div className="ui-split">
-          <CoverPicker
-            src={coverSource}
-            onImageError={() => void renew()}
-            uploadLabel={uploading ? "Đang tải ảnh…" : "Tải ảnh lên"}
-            disabled={uploading || saving}
-            onFile={async (e) => {
-              const file = e.target.files?.[0];
-              e.target.value = "";
-              if (!file || uploading || saving) return;
-              if (
-                !["image/png", "image/jpeg", "image/webp"].includes(
-                  file.type,
-                ) ||
-                file.size > 1024 * 1024
-              ) {
-                setCoverMsg("Chọn ảnh JPG, PNG hoặc WebP tối đa 1 MB.");
-                return;
-              }
-              setUploading(true);
+      title={editing.id ? "Sửa bộ từ" : "Tạo bộ từ"}
+      description={
+        editing.id
+          ? "Cập nhật thông tin bộ từ."
+          : "Bộ mới ở trạng thái Bản nháp. Thêm từ sau khi tạo bộ."
+      }
+      onClose={close}
+      onSubmit={() => void submit()}
+      saving={saving}
+      submitDisabled={uploading}
+      submitLabel={
+        saving ? (
+          "Đang lưu…"
+        ) : editing.id ? (
+          "Lưu thay đổi"
+        ) : (
+          <>
+            <Icon name="plus" />
+            Tạo bộ từ
+          </>
+        )
+      }
+      error={error}
+      cover={
+        <CoverPicker
+          src={coverSource}
+          onImageError={() => void renew()}
+          uploadLabel={uploading ? "Đang tải ảnh…" : "Tải ảnh lên"}
+          disabled={uploading || saving}
+          onFile={async (e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            if (!file || uploading || saving) return;
+            if (
+              !["image/png", "image/jpeg", "image/webp"].includes(
+                file.type,
+              ) ||
+              file.size > 1024 * 1024
+            ) {
+              setCoverMsg("Chọn ảnh JPG, PNG hoặc WebP tối đa 1 MB.");
+              return;
+            }
+            setUploading(true);
+            setCoverMsg("");
+            try {
+              const { image, imagePreview } =
+                await uploadVocabularyImage(file);
+              setEditing((current) => ({
+                ...current,
+                cover: image,
+                coverPreview: imagePreview,
+              }));
+            } catch (failure) {
+              setCoverMsg(
+                failure instanceof Error
+                  ? failure.message
+                  : "Chưa tải được ảnh bìa.",
+              );
+            } finally {
+              setUploading(false);
+            }
+          }}
+          presets={coverChoices.map((choice) => ({
+            name: choice.name,
+            src: choice.url,
+            selected: editing.cover === choice.url,
+            onPick: () => {
               setCoverMsg("");
-              try {
-                const { image, imagePreview } =
-                  await uploadVocabularyImage(file);
-                setEditing((current) => ({
-                  ...current,
-                  cover: image,
-                  coverPreview: imagePreview,
-                }));
-              } catch (failure) {
-                setCoverMsg(
-                  failure instanceof Error
-                    ? failure.message
-                    : "Chưa tải được ảnh bìa.",
-                );
-              } finally {
-                setUploading(false);
-              }
-            }}
-            presets={coverChoices.map((choice) => ({
-              name: choice.name,
-              src: choice.url,
-              selected: editing.cover === choice.url,
-              onPick: () => {
-                setCoverMsg("");
-                setEditing({
-                  ...editing,
-                  cover: choice.url,
-                  coverPreview: undefined,
-                });
-              },
-            }))}
-            message={coverMsg}
-            note="JPG, PNG hoặc WebP, tối đa 1 MB. Nên dùng ảnh ngang 3:2."
-          />
-          <div className="ui-split__main">
-            <TextField
-              className="ui-control--lg"
-              label="Tên bộ từ"
-              required
-              showCount
-              maxLength={80}
-              error={titleError}
-              data-autofocus
-              placeholder="Ví dụ: Từ vựng chủ đề Môi trường"
-              value={editing.title}
-              onChange={(e) =>
-                setEditing({ ...editing, title: e.target.value })
-              }
-            />
-            <TextField
-              className="ui-control--lg"
-              label="URL ảnh bìa"
-              type="url"
-              disabled={uploading}
-              error={coverError}
-              placeholder="https://…"
-              value={
-                managed || editing.cover.startsWith("data:")
-                  ? ""
-                  : editing.cover
-              }
-              onChange={(e) =>
-                setEditing({
-                  ...editing,
-                  cover: e.target.value,
-                  coverPreview: undefined,
-                })
-              }
-            />
-            <TextField
-              as="textarea"
-              rows={4}
-              label="Mô tả (không bắt buộc)"
-              value={editing.description ?? ""}
-              onChange={(e) =>
-                setEditing({ ...editing, description: e.target.value })
-              }
-            />
-          </div>
-        </div>
-        {error && (
-          <p role="alert" className="ui-dlg__alert">
-            {error}
-          </p>
-        )}
-        <DialogFoot>
-          <Button className="press" onClick={close}>
-            Hủy
-          </Button>
-          <Button
-            type="submit"
-            variant="primary"
-            className="press"
-            disabled={saving || uploading}
-          >
-            {saving ? (
-              "Đang lưu…"
-            ) : editing.id ? (
-              "Lưu thay đổi"
-            ) : (
-              <>
-                <Icon name="plus" />
-                Tạo bộ từ
-              </>
-            )}
-          </Button>
-        </DialogFoot>
-      </DialogBody>
-    </Dialog>
+              setEditing({
+                ...editing,
+                cover: choice.url,
+                coverPreview: undefined,
+              });
+            },
+          }))}
+          message={coverMsg}
+          note="JPG, PNG hoặc WebP, tối đa 1 MB. Nên dùng ảnh ngang 3:2."
+        />
+      }
+      nameLabel="Tên bộ từ"
+      namePlaceholder="Ví dụ: Từ vựng chủ đề Môi trường"
+      name={editing.title}
+      onNameChange={(title) => setEditing({ ...editing, title })}
+      nameError={titleError}
+      descriptionValue={editing.description ?? ""}
+      onDescriptionChange={(description) =>
+        setEditing({ ...editing, description })
+      }
+    >
+      <TextField
+        className="ui-control--lg"
+        label="URL ảnh bìa"
+        type="url"
+        disabled={uploading}
+        error={coverError}
+        placeholder="https://…"
+        value={
+          managed || editing.cover.startsWith("data:")
+            ? ""
+            : editing.cover
+        }
+        onChange={(e) =>
+          setEditing({
+            ...editing,
+            cover: e.target.value,
+            coverPreview: undefined,
+          })
+        }
+      />
+    </SetInfoDialog>
   );
 }

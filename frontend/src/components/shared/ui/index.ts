@@ -26,3 +26,5 @@ export { default as CoverPicker } from "./CoverPicker";
 export type { CoverPreset } from "./CoverPicker";
 export { default as MenuButton } from "./MenuButton";
 export type { MenuButtonItem } from "./MenuButton";
+export { default as EditableCover } from "./EditableCover";
+export { default as SetInfoDialog } from "./SetInfoDialog";

@@ -24,6 +24,13 @@ const PATHS = {
       <circle cx="12" cy="13" r="3.5" />
     </>
   ),
+  pencil: <path d="M15 5l4 4L8 20H4v-4z" />,
+  lock: (
+    <>
+      <rect x="5" y="11" width="14" height="9" rx="2" />
+      <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+    </>
+  ),
   image: (
     <>
       <rect x="3" y="4" width="18" height="16" rx="2" />

@@ -87,23 +87,7 @@
   overflow-wrap: anywhere;
 }
 
-.vocab-import-panel {
-  border-style: dashed;
-}
-.vocab-import-panel p {
-  margin: 4px 0 0;
-  font-size: 14px;
-}
-.vocab-import-icon {
-  display: grid;
-  place-items: center;
-  width: 38px;
-  height: 38px;
-  flex: none;
-  border-radius: 10px;
-  background: var(--soft);
-  color: var(--accent);
-}
+
 .vocab-feedback {
   margin: 0;
   padding: 12px 16px;
@@ -126,42 +110,60 @@
   padding: 0;
   accent-color: var(--accent);
 }
-.vocab-editor-row .word-card {
-  border: 0;
-  margin: 0;
-  padding: 12px 0;
+
+/* Màn soạn bộ từ theo canvas: đầu trang, dải chỉ xem, bảng từ, hộp thoại sửa từ. */
+.ui-chip.vocab-mode--edit { --ui-chip-bg: var(--ui-accent-soft); --ui-chip-fg: var(--ui-accent-hover); }
+.vocab-banner {
+  display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-radius: 12px;
+  background: var(--ui-accent-soft); border: 1.5px solid var(--ui-line); font-size: 13px; line-height: 1.5; color: var(--ui-ink);
 }
-.vocab-editor-row .word-media-editor {
-  margin: 8px 0 0;
-  padding: 12px;
-  background: var(--vocab-neutral);
-  border: 1px solid var(--line);
-  border-radius: 12px;
+.vocab-banner svg { flex: none; color: var(--ui-accent); }
+.vocab-statchips { display: flex; flex-wrap: wrap; gap: 8px; }
+.vocab-statchips b { color: var(--ui-ink); }
+.vocab-toolrow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.vocab-toolrow > .ui-filterbar { flex: 1 1 420px; }
+.vocab-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.vocab-col-check { width: 44px; }
+.vocab-col-thumb { width: 64px; }
+.vocabulary .vocab-check { width: 16px; height: 16px; margin: 0; padding: 0; accent-color: var(--ui-accent); }
+.vocab-thumb {
+  display: grid; place-items: center; width: 40px; height: 40px; border-radius: 8px; box-sizing: border-box;
+  object-fit: cover; background: var(--ui-accent-soft); color: var(--ui-accent); font-weight: 700;
 }
-.vocab-editor-row .word-media-editor[open]::details-content {
-  overflow: visible;
-  transition: none;
-}
-.vocab-editor-row .word-media-editor summary {
-  color: var(--ink);
-  font-weight: 600;
-}
-.vocab-editor-row .word-fields :is(input, textarea, select) {
-  width: 100%;
-}
-.vocab-editor-row .word-fields textarea {
-  resize: vertical;
-  min-height: 72px;
-}
-.vocab-editor-row .word-fields .word-field-wide {
-  grid-column: span 2;
-}
-.vocab-editor-row .word-tools {
-  margin-bottom: 0;
+.vocab-thumb--empty { background: var(--ui-page); border: 1.5px dashed var(--ui-line); color: var(--ui-muted); }
+.vocab-word-title { font-family: var(--font-serif); font-size: 16px; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.vocab-word-title--empty { color: var(--ui-input-line); }
+.vocab-word-sub { font-size: 13px; color: var(--ui-muted); overflow-wrap: anywhere; }
+.vocab-word-dialog .word-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; padding: 4px; }
+.vocab-word-dialog .word-fields :is(input, textarea, select) { width: 100%; box-sizing: border-box; }
+.vocab-word-dialog .word-fields textarea { resize: vertical; min-height: 72px; }
+.vocab-word-dialog .word-fields .word-field-wide { grid-column: 1 / -1; }
+@media (max-width: 480px) { .vocab-word-dialog .word-fields { grid-template-columns: 1fr; } }
+.vocab-col-center { text-align: center; }
+.vocab-audio-buttons { display: inline-flex; align-items: center; gap: 6px; }
+
+/* Dưới 768px bảng từ đổi sang danh sách thẻ (DESIGN.md mục 11, 12.3): mỗi hàng là một khối, tiêu đề cột ẩn. */
+@media (max-width: 767px) {
+  .vocab-table thead { display: none; }
+  .vocab-table, .vocab-table tbody { display: block; }
+  .vocab-table tr { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 16px; border-top: 1px solid var(--ui-line-soft); }
+  .vocab-table tbody tr:first-child { border-top: 0; }
+  .vocab-table td { display: block; padding: 0; border: 0; }
+  .vocab-table td.vocab-col-center { text-align: left; }
+  .vocab-table td:nth-last-child(1) { margin-left: auto; }
 }
 
-@media (max-width: 480px) {
-  .vocab-editor-row .word-fields .word-field-wide {
-    grid-column: auto;
-  }
+/* Đầu trang chi tiết bộ từ khớp trang Thông tin bộ đề: ảnh bìa 144x96 có bóng, chip rồi dòng phụ. */
+.vocab-detail-header .ui-cover--lg {
+  width: 144px;
+  height: 96px;
+  aspect-ratio: auto;
+  border-radius: 12px;
+  box-shadow: 0 1px 2px rgba(53, 38, 55, 0.06), 0 6px 18px rgba(53, 38, 55, 0.1);
+}
+.vocab-detail-sub {
+  margin-top: 6px;
+  font-size: 14px;
+  color: var(--ui-muted);
+  overflow-wrap: anywhere;
 }

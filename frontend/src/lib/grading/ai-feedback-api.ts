@@ -30,8 +30,8 @@ export const evidenceReasons = {
   INSUFFICIENT_CRITERION_EVIDENCE: 'Chưa đủ dẫn chứng để ước tính điểm.',
   TRANSCRIPT_INCOMPLETE: 'Bản chép lời chưa đầy đủ.',
   INSUFFICIENT_LANGUAGE_SAMPLE: 'Câu trả lời còn quá ngắn để ước tính điểm.',
-  AUDIO_REQUIRED: 'Cần bản ghi âm để ước tính điểm.',
-  AUDIO_UNUSABLE: 'Audio chưa đủ dẫn chứng để ước tính điểm.',
+  AUDIO_REQUIRED: 'Giáo viên đánh giá tiêu chí này khi nghe bản ghi.',
+  AUDIO_UNUSABLE: 'Bản ghi trước đây chưa đủ dẫn chứng để ước tính điểm.',
 } as const;
 
 export const failureReasons = {
@@ -61,7 +61,8 @@ export type Result = {
   overallBand: number | null;
   summary: string;
   nextSteps: string[];
-  groups: { sectionNumber: number | null; band: number | null; criteria: Criterion[] }[];
+  groups: { sectionNumber: number | null; band: number | null; criteria: Criterion[];
+    questionComments?: { questionId: string; comment: string }[] }[];
   speaking?: { transcriptModel: string; audioModel: string };
   azureAudio?: { clips: (Omit<Extract<Evidence, { kind: 'AUDIO_RANGE' }>, 'kind'> & { pronunciation: number; fluency: number })[] };
   versions?: { provider: string; model: string };
@@ -119,6 +120,9 @@ function validResult(value: unknown, sections: number[], mode: Mode) {
   const expected = mode === 'SPEAKING_AUDIO' && sections.length === 3 ? [null] : sections;
   return value.groups.length === expected.length && value.groups.every((group, index) =>
     object(group) && group.sectionNumber === expected[index] && band(group.band) && Array.isArray(group.criteria) &&
+    (group.questionComments === undefined || (mode === 'SPEAKING_TRANSCRIPT' && Array.isArray(group.questionComments) &&
+      group.questionComments.every(item => object(item) && question(item.questionId) &&
+        Number(String(item.questionId)[1]) === group.sectionNumber && typeof item.comment === 'string'))) &&
     group.criteria.length === 4 && group.criteria.every(item =>
       object(item) && key(item.code, criteria) && band(item.score) && (item.reason === null || key(item.reason, evidenceReasons)) &&
       typeof item.comment === 'string' && Array.isArray(item.evidence) &&
@@ -175,7 +179,7 @@ export async function fetchJob(attempt: string, mode: Mode, submit = false, retr
   return value;
 }
 
-/** Speaking AI là một chức năng: job SPEAKING_TRANSCRIPT chấm cả bản chép lời lẫn bản ghi âm. */
+/** Speaking mới chỉ chấm bản chép lời. Các chế độ audio dùng để đọc lịch sử. */
 export const mainMode = (writing: boolean): Mode => (writing ? 'WRITING_TEXT' : 'SPEAKING_TRANSCRIPT');
 
 export function pollDelay(job: Job) {

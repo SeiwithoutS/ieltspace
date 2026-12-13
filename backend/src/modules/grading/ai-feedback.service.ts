@@ -104,8 +104,9 @@ function response(job: Job, update?: Record<string, unknown>, updatedAt = job.up
   update ??= { ...job.details, status: job.status,
     ...(job.previousTranscript ? { previousTranscript: job.previousTranscript } : {}),
     ...(job.transcriptRows ? { transcripts: job.transcriptRows } : {}) };
-  if (job.mode === 'WRITING_TEXT' && update.status === 'FAILED') {
-    update = { ...update, retryable: retryableWritingFailures.has(update.reason) };
+  if (update.status === 'FAILED') {
+    if (job.mode === 'WRITING_TEXT') update = { ...update, retryable: retryableWritingFailures.has(update.reason) };
+    if (job.mode === 'SPEAKING_TRANSCRIPT') update = { ...update, retryable: update.reason === 'INVALID_PROVIDER_RESPONSE' };
   }
   return aiFeedbackResponseSchema.parse({ ...update, ...base(job.skillAttemptId, job.mode, job.sections),
     jobId: job.id, updatedAt: updatedAt.toISOString() }) as Submitted;
@@ -115,11 +116,11 @@ function contentAvailable(attempt: Attempt, now: Date) {
   return attempt.contentStatus === 'HELD' || (attempt.contentStatus === 'AVAILABLE' && !!attempt.expiresAt && attempt.expiresAt > now);
 }
 
-export async function readSpeakingReference(client: Client, attemptId: string, examSkillId: string,
+export async function readSpeakingFeedbackForTeacher(client: Client, attemptId: string, examSkillId: string,
   sections: number[], recordingIds: ReadonlySet<string>) {
   const rows = await client.$queryRaw<{
-    mode: Mode; result: unknown; transcripts: unknown; previousResult: unknown; previousTranscripts: unknown;
-  }[]>`SELECT mode, details->'result' AS result, COALESCE(transcript_rows, details->'transcripts') AS transcripts,
+    mode: Mode; updatedAt: Date; result: unknown; transcripts: unknown; previousResult: unknown; previousTranscripts: unknown;
+  }[]>`SELECT mode, updated_at AS "updatedAt", details->'result' AS result, COALESCE(transcript_rows, details->'transcripts') AS transcripts,
       previous_transcript->'result' AS "previousResult", previous_transcript->'transcripts' AS "previousTranscripts"
     FROM public.ai_feedback_jobs
     WHERE skill_attempt_id=${attemptId}::uuid AND exam_skill_id=${examSkillId}::uuid AND status<>'EXPIRED'
@@ -137,30 +138,43 @@ export async function readSpeakingReference(client: Client, attemptId: string, e
       }
     }
   }
+  const source = current?.result ? current : archived;
   const parsed = aiFeedbackResultSchema.safeParse(current?.result ?? archived?.previousResult);
   const groups = parsed.success ? parsed.data.groups.filter(group => group.sectionNumber !== null && sections.includes(group.sectionNumber)) : [];
-  const result = parsed.success && groups.length ? { ...parsed.data, groups: groups.map(group => ({
-    ...group, criteria: group.criteria.map(item => ({ ...item,
-      evidence: item.evidence.filter(evidence => evidence.kind === 'TRANSCRIPT_QUOTE' && recordingIds.has(evidence.questionId)),
+  // Cả phần đọc và phần điền điểm phải dùng cùng bản chép lời, kể cả bài cũ từng chấm gộp.
+  const result = parsed.success && groups.length ? {
+    summary: parsed.data.speaking ? 'Nhận xét từ bản chép lời của bài Speaking.' : parsed.data.summary,
+    overallBand: null, nextSteps: parsed.data.speaking ? [] : parsed.data.nextSteps,
+    groups: groups.map(group => ({
+      sectionNumber: group.sectionNumber, band: null,
+      ...(group.questionComments ? { questionComments: group.questionComments.filter(item => recordingIds.has(item.questionId)) } : {}),
+      criteria: group.criteria.map(item => ({
+        ...item, evidence: item.evidence.filter(entry => entry.kind === 'TRANSCRIPT_QUOTE' && recordingIds.has(entry.questionId)),
+      })).filter(item => item.code === 'LEXICAL_RESOURCE' || item.code === 'GRAMMATICAL_RANGE_ACCURACY' ||
+        (item.code === 'FLUENCY_COHERENCE' && !parsed.data.speaking && item.evidence.length)),
     })),
-  })) } : null;
+  } : null;
   const transcripts = [...recordingIds].flatMap(id => byQuestion.get(id) ?? []);
-  return result || transcripts.length ? { result, transcripts } : undefined;
+  const aiFeedback = result && source ? {
+    mode: 'SPEAKING_TRANSCRIPT', updatedAt: source.updatedAt.toISOString(), overallBand: null, summary: result.summary, combined: false,
+    groups: result.groups.map(group => ({ sectionNumber: group.sectionNumber, band: null,
+      criteria: group.criteria.filter(item => item.code !== 'FLUENCY_COHERENCE').map(({ code, score, comment }) => ({ code, score, comment })) })),
+  } : null;
+  return { aiFeedback, speakingReference: result || transcripts.length ? { result, transcripts } : undefined };
 }
 
-// Kết quả AI mới nhất của bài, chỉ để Giáo viên tham khảo khi chấm: không kèm dẫn chứng hay đường dẫn âm thanh.
-export async function readAiFeedbackForTeacher(client: Client, attemptId: string, examSkillId: string) {
+export async function readWritingFeedbackForTeacher(client: Client, attemptId: string, examSkillId: string) {
   const [row] = await client.$queryRaw<{ mode: Mode; result: unknown; updatedAt: Date }[]>`
     SELECT mode, details->'result' AS result, updated_at AS "updatedAt" FROM public.ai_feedback_jobs
     WHERE skill_attempt_id=${attemptId}::uuid AND exam_skill_id=${examSkillId}::uuid
-      AND mode IN ('WRITING_TEXT','SPEAKING_TRANSCRIPT','SPEAKING_AUDIO') AND status IN ('COMPLETED','INSUFFICIENT_EVIDENCE')
+      AND mode='WRITING_TEXT' AND status IN ('COMPLETED','INSUFFICIENT_EVIDENCE')
       AND jsonb_typeof(details->'result')='object'
     ORDER BY (status='COMPLETED') DESC, updated_at DESC LIMIT 1`;
   const parsed = aiFeedbackResultSchema.safeParse(row?.result);
   if (!row || !parsed.success) return null;
   const { overallBand, summary, groups } = parsed.data;
   return { mode: row.mode, updatedAt: row.updatedAt.toISOString(), overallBand, summary,
-    combined: !!parsed.data.speaking, groups: groups.map(group => ({ sectionNumber: group.sectionNumber, band: group.band,
+    combined: false, groups: groups.map(group => ({ sectionNumber: group.sectionNumber, band: group.band,
       criteria: group.criteria.map(({ code, score, comment }) => ({ code, score, comment })) })) };
 }
 
@@ -252,12 +266,17 @@ export function createAiFeedbackService(db: typeof prisma = prisma, clock = () =
         if (last && last.examSkillId !== attempt.examSkillId) throw missing();
         if (last) {
           const current = response(last);
-          if (mode !== 'WRITING_TEXT' || current.status !== 'FAILED' || !current.retryable || current.updatedAt !== retryFailedAt) {
+          if ((mode !== 'WRITING_TEXT' && mode !== 'SPEAKING_TRANSCRIPT') ||
+              current.status !== 'FAILED' || !current.retryable || current.updatedAt !== retryFailedAt) {
             return { created: false, response: current };
           }
           assertReady?.(mode, last.rubricRuleId);
+          // Migration 36 permits cached transcripts in RETRY_SCHEDULED but not QUEUED.
+          const cached = !!last.transcriptRows;
+          const details = cached ? { reason: 'TEMPORARY_UNAVAILABLE', retryAt: now.toISOString() } : {};
           const [retry] = await tx.$queryRaw<Job[]>`
-            UPDATE public.ai_feedback_jobs SET status='QUEUED', details='{}'::jsonb, updated_at=${now}::timestamptz,
+            UPDATE public.ai_feedback_jobs SET status=${cached ? 'RETRY_SCHEDULED' : 'QUEUED'},
+              details=${JSON.stringify(details)}::jsonb, updated_at=${now}::timestamptz,
               run_count=0, revision=revision+1, lease_until=NULL WHERE id=${last.id}::uuid
             RETURNING ${jobColumns}`;
           return { created: false, response: response(retry) };

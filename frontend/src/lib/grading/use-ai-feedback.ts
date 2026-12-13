@@ -71,6 +71,7 @@ export function useAiFeedbackJob({ attempt, mode, balance, enabled = true, hasCo
         setArchiveRows?.(savedArchiveRows?.length ? savedArchiveRows : 'previousTranscript' in next ? next.previousTranscript?.transcripts : undefined);
         setReadError('');
         if (!archived && next.status === 'FAILED' && !(next.mode === 'WRITING_TEXT' && next.reason === 'BUDGET_EXHAUSTED') &&
+          !(next.mode === 'SPEAKING_TRANSCRIPT' && next.retryable) &&
           shownFailedJob.current !== `${next.jobId}:${next.updatedAt}`) {
           shownFailedJob.current = `${next.jobId}:${next.updatedAt}`;
           setShowFailure(true);
@@ -131,9 +132,9 @@ export function useAiFeedbackJob({ attempt, mode, balance, enabled = true, hasCo
 
   const canRestore = restoration?.status === 'NOT_REQUESTED';
   const canSend = !restoration && !archived && hasContent && job?.status === 'NOT_REQUESTED' && !exhausted;
-  const retryFailedAt = hasContent && job?.mode === 'WRITING_TEXT' && job.status === 'FAILED' && job.retryable ? job.updatedAt : undefined;
+  const retryFailedAt = hasContent && !archived && job?.status === 'FAILED' && job.retryable ? job.updatedAt : undefined;
 
-  /** Gửi chấm AI (hoặc chấm lại bài Writing lỗi). Speaking chỉ có một chức năng, không tách bước. */
+  /** Gửi yêu cầu mới hoặc chấm lại đúng yêu cầu lỗi đã dùng lượt. */
   async function submit() {
     if (!job || (!canSend && !canRestore && !retryFailedAt) || submitting.current || reading || readError) return;
     submitting.current = true;
@@ -170,7 +171,7 @@ export function mergeTranscripts(...sources: (TranscriptSource[] | undefined)[])
 }
 
 /**
- * Trạng thái chấm AI của một bài: job chính (Writing hoặc Speaking gộp), kết quả cũ của chế độ đã ngừng,
+ * Trạng thái chấm AI của một bài: job chính (Writing hoặc bản chép lời Speaking), kết quả cũ của chế độ đã ngừng,
  * và bản chép lời phiên âm lại (kết quả cũ chưa lưu toàn văn).
  */
 export function useAiFeedback(attempt: string, writing: boolean, hasContent: boolean, enabled = true) {

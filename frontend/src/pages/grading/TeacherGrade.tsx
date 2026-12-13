@@ -20,7 +20,6 @@ export default function TeacherGrade({ requestId }: { requestId?: string }) {
   const [groupIndex, setGroupIndex] = useState(0);
   const [scores, setScores] = useState<GradingScore[]>([]);
   const [comment, setComment] = useState("");
-  const [aiFilled, setAiFilled] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -31,10 +30,9 @@ export default function TeacherGrade({ requestId }: { requestId?: string }) {
       if (!active) return;
       setData(detail);
       // Chưa có phiếu: điền sẵn điểm AI (nếu có). Giáo viên giữ hoặc sửa rồi mới lưu/công bố.
-      const filled = !detail.review?.scores.length && detail.editable && detail.aiFeedback && detail.rubric
+      const filled = !detail.review && detail.editable && detail.aiFeedback && detail.rubric
         ? prefillScoresFromAi(detail.rubric, detail.aiFeedback, detail.skill) : [];
-      setScores(detail.review?.scores.length ? detail.review.scores : filled);
-      setAiFilled(filled.length > 0);
+      setScores(detail.review?.scores ?? filled);
       setComment(detail.review?.generalComment ?? "");
     }).catch((failure: Error) => { if (active) setError(failure.message); });
     return () => { active = false; };
@@ -63,6 +61,8 @@ export default function TeacherGrade({ requestId }: { requestId?: string }) {
   const reference = data?.speakingReference;
   const referenceRows = reference?.transcripts.filter(row => recordings.some(recording => recording.id === row.questionId)) ?? [];
   const referenceGroups = reference?.result?.groups.filter(group => shownSections.some(section => section.number === group.sectionNumber)) ?? [];
+  const summaryGroups = data?.aiFeedback?.groups.filter(item =>
+    !group?.number || item.sectionNumber === null || item.sectionNumber === group.number) ?? [];
   const scopeStyle = badge + "border:1.5px solid #D6D4D0;background:#FFFFFF;color:#352637;";
   const published = data?.review?.status === "PUBLISHED";
   const aggregate = data?.review?.overall;
@@ -114,13 +114,14 @@ export default function TeacherGrade({ requestId }: { requestId?: string }) {
                           : data.skill === "WRITING" ? shownTexts.map(text => <div key={text.sectionId}>{text.text}</div>)
                             : <RecordingList key={groupIndex} items={recordings} loadAudio={async id => (await getTeacherAudio(requestId!, id)).url} />}
                       </div>
-                      {data.aiFeedback && <details>
+                      {data.aiFeedback && summaryGroups.length > 0 && <details>
                         <summary className="cursor-pointer text-sm font-semibold">Nhận xét của AI từng tiêu chí</summary>
                         <div className="mt-3 grid min-w-0 gap-3 text-sm">
                           {data.aiFeedback.summary && <p className="m-0">{data.aiFeedback.summary}</p>}
-                          {data.aiFeedback.groups.filter(item => !group?.number || item.sectionNumber === null || item.sectionNumber === group.number).map(item => <div key={item.sectionNumber ?? "all"}>
+                          {summaryGroups.map(item => <div key={item.sectionNumber ?? "all"}>
                             {item.sectionNumber !== null && <strong>{sectionLabel(data.skill, item.sectionNumber)}</strong>}
-                            {item.criteria.map(entry => <div key={entry.code} style={styleOf("padding:8px 0;border-top:1px solid #E6E4E0")}>
+                            {item.criteria.filter(entry => data.skill === "WRITING" || entry.code === "LEXICAL_RESOURCE" ||
+                              entry.code === "GRAMMATICAL_RANGE_ACCURACY").map(entry => <div key={entry.code} style={styleOf("padding:8px 0;border-top:1px solid #E6E4E0")}>
                               <span style={styleOf("font-weight:600")}>{criterionNames[entry.code]} · {entry.score === null ? "chưa có điểm" : entry.score.toFixed(1)}</span>
                               <div style={muted}>{entry.comment}</div>
                             </div>)}
@@ -150,10 +151,6 @@ export default function TeacherGrade({ requestId }: { requestId?: string }) {
                           {data.review ? `${published ? "Công bố" : "Bản nháp lưu"} ${formatGradingDate(data.review.updatedAt)}` : "Chưa lưu nháp"}
                         </span>
                       </div>
-                      {data.aiFeedback && <div style={styleOf("padding:10px 14px;border-radius:12px;background:#FBEDBF;color:#7A5A0E;font-size:13px")}>
-                        AI dự đoán{data.aiFeedback.overallBand !== null ? ` band ${data.aiFeedback.overallBand.toFixed(1)}` : ""}, chỉ để tham khảo.
-                        {aiFilled ? " Điểm từng tiêu chí đã được điền sẵn theo AI; bạn có thể giữ hoặc sửa trước khi công bố." : " Bên cạnh mỗi tiêu chí là điểm AI để đối chiếu."}
-                      </div>}
                       <div>
                         {group && data.rubric?.criteria.map((criterion, criterionIndex) => {
                           const existing = scores.find(score => score.sectionId === group.sectionId && score.criterionId === criterion.id);

@@ -5,7 +5,7 @@ import { lockAccountWrites } from '../../shared/account-write-lock.js';
 import { HttpError } from '../../utils/http.js';
 import { CONTENT_RETENTION_DAYS, DOWNLOAD_URL_TTL_SECONDS, effectiveContentStatus, readWsSections } from '../attempts/attempts.schemas.js';
 import { countWords } from '../attempts/attempts.service.js';
-import { readAiFeedbackForTeacher, readSpeakingReference } from './ai-feedback.service.js';
+import { readWritingFeedbackForTeacher, readSpeakingFeedbackForTeacher } from './ai-feedback.service.js';
 import { revokeIfIdle, type GradingSkill } from './grading.service.js';
 import { aggregationSchema, calculateReview, roundingSchema, type Criterion, type ReviewInput, type Score, type ScoreGroup } from './review-rubric.js';
 
@@ -159,13 +159,14 @@ export function createReviewService(db: typeof prisma = prisma, storage: Recordi
         if (!editable && !(attempt.status === 'COMPLETED' && attempt.ratingPublished)) throw missing();
         const base = await view(tx, attempt, await savedReview(tx, requestId, !editable), editable);
         // Sau hạn lưu, kết quả AI (nhận xét) không còn hiển thị, giống nội dung bài.
-        const aiFeedback = base.contentStatus === 'AVAILABLE' || base.contentStatus === 'HELD'
-          ? await readAiFeedbackForTeacher(tx, attempt.attemptId, attempt.examSkillId) : null;
-        const details = { ...base, aiFeedback };
-        if (attempt.skill !== 'SPEAKING' || !details.recordings.length) return details;
-        const speakingReference = await readSpeakingReference(tx, attempt.attemptId, attempt.examSkillId,
-          details.sections.map(section => section.number), new Set(details.recordings.map(recording => recording.id)));
-        return { ...details, speakingReference };
+        if (base.contentStatus !== 'AVAILABLE' && base.contentStatus !== 'HELD') return { ...base, aiFeedback: null };
+        if (attempt.skill === 'WRITING') {
+          return { ...base, aiFeedback: await readWritingFeedbackForTeacher(tx, attempt.attemptId, attempt.examSkillId) };
+        }
+        if (!base.recordings.length) return { ...base, aiFeedback: null };
+        const feedback = await readSpeakingFeedbackForTeacher(tx, attempt.attemptId, attempt.examSkillId,
+          base.sections.map(section => section.number), new Set(base.recordings.map(recording => recording.id)));
+        return { ...base, ...feedback };
       });
     },
 

@@ -43,7 +43,9 @@ export const azureAudioClipSchema = z.object({
 
 const result = z.object({
   overallBand: band,
-  groups: z.array(z.object({ sectionNumber: sectionNumber.nullable(), band, criteria: z.array(aiFeedbackCriterionSchema).length(4) }).strict()).max(3),
+  groups: z.array(z.object({ sectionNumber: sectionNumber.nullable(), band, criteria: z.array(aiFeedbackCriterionSchema).length(4),
+    questionComments: z.array(z.object({ questionId, comment: text }).strict()).min(1).optional(),
+  }).strict()).max(3),
   summary: text,
   nextSteps: z.array(text).max(5),
   versions: z.object({ rubricRuleId: id, rubricVersion: z.number().int().positive(), promptVersion: text, provider: text, model: text }).strict(),
@@ -119,7 +121,7 @@ export const aiFeedbackResponseSchema = z.discriminatedUnion('status', [
   if (!writing && response.result.writing) issue(['result', 'writing'], 'Writing metadata requires Writing mode.');
   const combined = !!response.result.speaking;
   if (combined && !transcript && response.mode !== 'SPEAKING_AUDIO') issue(['result', 'speaking'], 'Combined metadata requires Speaking mode.');
-  // Chấm Speaking gộp: chạy ở job SPEAKING_TRANSCRIPT nhưng có cả điểm từ bản ghi âm (result.speaking).
+  // Kết quả cũ có thể chứa cả điểm bản ghi trong job SPEAKING_TRANSCRIPT.
   const transcriptOnly = transcript && !combined;
   const wholeSpeaking = full && response.mode === 'SPEAKING_AUDIO';
   const expectedGroups = wholeSpeaking ? [null] : scope;
@@ -134,6 +136,14 @@ export const aiFeedbackResponseSchema = z.discriminatedUnion('status', [
   }
   groups.forEach((group, index) => {
     const groupPath = ['result', 'groups', index];
+    if (group.questionComments) {
+      const answers = rows?.filter(row => Number(row.questionId[1]) === group.sectionNumber && row.text && /\p{L}/u.test(row.text));
+      const ids = new Set(group.questionComments.map(item => item.questionId));
+      if (!transcriptOnly || !answers || ids.size !== group.questionComments.length ||
+          answers.length !== ids.size || answers.some(answer => !ids.has(answer.questionId))) {
+        issue([...groupPath, 'questionComments'], 'Comments must match the transcribed answers in this Part.');
+      }
+    }
     const expectedCriteria: readonly CriterionCode[] = writing
       ? writingCriteria.filter(code => code !== (group.sectionNumber === 1 ? 'TASK_RESPONSE' : 'TASK_ACHIEVEMENT'))
       : speakingCriteria;

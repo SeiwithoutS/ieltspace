@@ -1,19 +1,23 @@
-# Tổng hợp chấm AI Speaking và Writing ngày 06/12/2026
+# Tổng hợp chấm AI và chấm giáo viên cho Speaking và Writing
+
+Cập nhật ngày 13/12/2026. Các đợt thử chấm audio bên dưới được giữ để đối chiếu lịch sử.
 
 ## Phạm vi và trạng thái
 
-IELTSpace có chấm AI cho bài viết Writing và bản chép lời Speaking ở lượt Luyện tập đã lưu. Học viên mở **Chấm bằng AI** từ lịch sử hoặc trang hoàn thành. Speaking hiện bản chép lời theo từng câu trước phần nhận xét. Bài Speaking đã chấm mà thiếu toàn văn có thể phiên âm lại bản ghi còn hạn miễn lượt. Từ 07/12/2026, **Chấm bản ghi âm** mở thẳng hộp thoại **Chuyển sang chấm giáo viên**. Xác nhận gửi đúng bài và dùng một lượt khi yêu cầu được nhận. Quỹ có năm lượt mỗi tuần, dùng chung cho giáo viên và AI. Supabase chính đã có migration 30–37.
+Học viên mở kết quả bài Luyện tập đã lưu để chọn **Chấm bằng AI** hoặc **Gửi Giáo viên chấm**. Mỗi yêu cầu mới được chấp nhận dùng một lượt trong quỹ năm lượt miễn phí mỗi tuần. Nếu gửi AI rồi gửi giáo viên cho cùng bài, tổng cộng dùng hai lượt. Mở hộp thoại, gửi trùng, tải lại trang hoặc chấm lại đúng yêu cầu lỗi đủ điều kiện đều giữ nguyên số lượt.
 
-Giao diện học viên dùng nhãn **Chấm bằng AI**, **Bản chép lời** và **Bản ghi âm**. Thông tin model và nguồn phiên âm vẫn lưu trong dữ liệu kết quả để đối chiếu kỹ thuật. Writing dùng rubric `writing-task-v4`. Backend xoay key, chuyển model khi cần và xử lý hết quota theo phản hồi Gemini. Với job Writing còn hạn bị lỗi dịch vụ, **Chấm lại bằng AI** chạy lại đúng yêu cầu và giữ lượt đã dùng. Ca Gemini thật trên Edge đã xác nhận chấm lại thành công và đọc đúng kết quả sau F5.
+**Speaking.** Groq Whisper phiên âm từng bản ghi. Gemini chỉ nhận văn bản theo Part. Khi có nhiều câu, Gemini nhận xét từng câu và cho một cặp điểm Từ vựng, Ngữ pháp chung cho cả Part nếu đủ dẫn chứng. Mạch ý có nhận xét bằng lời. Giáo viên nghe bản ghi, quyết định đủ bốn điểm và công bố kết quả. Bài cũ còn hạn thiếu toàn văn có thể phiên âm lại miễn lượt.
 
-- [Kiểm thử chấm lại Writing trên Edge](#khôi-phục-writing-đã-lỗi-do-giới-hạn-cũ) · [Luồng chấm bản ghi và chuyển sang giáo viên](#chấm-bản-ghi-âm-và-chuyển-sang-chấm-giáo-viên) · [Đối chiếu rubric và bài mẫu](#đối-chiếu-rubric-ielts-và-bài-mẫu-công-khai) · [Báo cáo từng đợt](#phụ-lục-báo-cáo-theo-từng-đợt).
+**Writing.** Gemini dùng rubric `writing-task-v4`. Backend kiểm tra dẫn chứng, tính điểm theo Task và tính band khi đủ dữ liệu. Khi nhà cung cấp gặp lỗi, backend xử lý theo mã lỗi, khóa và hạn mức của từng project. Thông tin model và nguồn phiên âm chỉ phục vụ đối chiếu kỹ thuật.
+
+- [Kiểm tra ngày 13/12](2026-12-13-khoi-phuc-cham-speaking-tu-ban-chep-loi.md) · [Đối chiếu rubric và bài mẫu](#đối-chiếu-rubric-ielts-và-bài-mẫu-công-khai) · [Báo cáo từng đợt](#phụ-lục-báo-cáo-theo-từng-đợt).
 
 ## Công việc đã thực hiện
 
 | Task | Trạng thái theo mã hiện tại |
 |---|---|
 | AI-WS-01 | Hợp đồng kết quả v1 dùng chung cho hai kỹ năng. Có fixtures cho phạm vi, trạng thái, điểm thiếu và ba dạng dẫn chứng. |
-| AI-WS-02 | API ghi và đọc một job cho mỗi cặp lượt kỹ năng và chế độ. Kiểm chủ bài, phiên bản đề, loại bài, hạn lưu và chống gửi trùng. Writing có thể chấm lại job lỗi còn hạn bằng lượt đã dùng. |
+| AI-WS-02 | API ghi và đọc một job cho mỗi cặp lượt kỹ năng và chế độ. Kiểm chủ bài, phiên bản đề, loại bài, hạn lưu và chống gửi trùng. Writing và Speaking có thể chấm lại lỗi đủ điều kiện khi bài còn hạn bằng lượt đã dùng. |
 | AI-WS-03 | Worker cho Speaking và Writing, tối đa ba lần nhận job. Có thời hạn giữ quyền xử lý để tiến trình khác nhận lại khi restart. Kết quả và dẫn chứng hết hạn được dọn. |
 | AI-WS-04 | Danh sách khóa Gemini ngăn bằng dấu phẩy. Backend lưu giờ chờ quota và thử key hoặc model kế tiếp. App đã gỡ trần gọi Gemini tích lũy. |
 | AI-WS-05 | Trạng thái và kết quả nằm trong giao diện chính dưới nhãn **Chấm bằng AI**. F5 đọc lại cùng job. Các trang HTML thử đã được gỡ. |
@@ -23,7 +27,7 @@ Giao diện học viên dùng nhãn **Chấm bằng AI**, **Bản chép lời** 
 | AI-S-03 | Nhận xét từ transcript theo Part, kiểm dẫn chứng trích đúng câu. Có nhận xét mạch ý, từ vựng và ngữ pháp. Chế độ này không có điểm phát âm, độ trôi chảy hay band Speaking toàn bài. |
 | AI-S-04 | Job Speaking hiện Part, bản chép lời theo từng câu, trích dẫn và lý do thiếu điểm sau F5. Nguồn phiên âm được lưu trong dữ liệu job. Đối chiếu với giáo viên còn mở. |
 | AI-S-05 | Đã thử xử lý bản ghi WebM/Opus, MP4/AAC và WAV. Điểm audio thang 100 nằm trong kết quả thử trước đây. Chấm bản ghi âm hiện dùng luồng gửi giáo viên. |
-| AI-S-06 | Kết quả Speaking cũ vẫn giữ phạm vi band và bằng chứng đã lưu. Luồng đang dùng chấm bản chép lời, có điểm từ vựng và ngữ pháp nếu đủ bằng chứng. Band tổng Speaking mới cần hiệu chuẩn từ dữ liệu audio. |
+| AI-S-06 | Giữ kết quả và bằng chứng đã lưu của bài cũ. Speaking mới chỉ có hai điểm AI theo Part. Band Speaking do giáo viên quyết định sau khi đánh giá đủ bốn tiêu chí. |
 | AI-S-07 | Có công cụ hiệu chuẩn và bài kiểm nhiễu tổng hợp. Thiếu bộ Speaking có đủ ba Part, bản chép lời, phiếu chấm độc lập và biến thể giọng Việt, micro thật, tiếng nền. |
 | AI-W-01 | Lấy đề, form, nội dung từng Task và ảnh Task 1 Academic từ đúng phiên bản đã lưu. Có bộ ca biểu đồ, bản đồ, quy trình, General và dữ liệu cũ hoặc thiếu. |
 | AI-W-02 | Writing dùng `writing-task-v4`, chấm bốn tiêu chí theo Task và kiểm dẫn chứng. Thiếu ảnh, bài ngắn, lạc đề và thiếu Task có phản hồi theo phần còn căn cứ. Đã thử Gemini thật trên bài General Task 1 và Academic Task 2 tự tạo. |
@@ -32,6 +36,19 @@ Giao diện học viên dùng nhãn **Chấm bằng AI**, **Bản chép lời** 
 | AI-W-05 | Có công cụ hiệu chuẩn và đã kiểm bằng dữ liệu mẫu. Thiếu bộ Academic và General có hai giáo viên chấm độc lập để kết luận sai số thực tế. |
 
 ## Kiểm tra và bằng chứng
+
+### Kết quả kiểm tra ngày 13/12/2026
+
+| Phạm vi | Kết quả |
+|---|---|
+| Phản hồi sai ở Part 1 | Kiểm tra Supabase chỉ đọc ghi nhận đủ 5/5 câu đã phiên âm, mã lỗi `INVALID_PROVIDER_RESPONSE`. Không có phản hồi thô để xác định trường sai. Với Part nhiều câu, Gemini chọn mã đoạn và backend lấy nguyên văn đúng câu. |
+| Chấm lại Speaking | **Chấm lại bằng AI** dùng lại yêu cầu lỗi định dạng còn hạn. Bản chép lời trùng mã câu và phiên bản ghi âm được dùng lại. Worker từ chối chấm audio AI. |
+| Gemini thật | Văn bản tự tạo với 5 câu Part 1, 1 câu Part 2 và 3 câu Part 3 đều trả hai điểm mỗi Part. Part 1 và Part 3 trả đủ nhận xét từng câu. Chưa đo sai số so với giáo viên. |
+| Phiếu giáo viên | Mục ngắn Speaking chỉ có Từ vựng và Ngữ pháp. Mục chi tiết giữ bản chép lời, dẫn chứng và nhận xét mạch ý. Chỉ phiếu mới tự điền điểm hợp lệ. F5 giữ bản nháp, kể cả ô giáo viên đã xóa. Cả Speaking và Writing đều bỏ khối hướng dẫn màu vàng. |
+| Edge 159 với bài mẫu và dịch vụ mô phỏng | Học viên giữ bảng bốn tiêu chí cũ. Các điểm thiếu và band chưa có hiển thị dấu gạch ngang. Số lượt từ 5 còn 4 sau chấm AI, còn 3 sau gửi giáo viên. Giáo viên công bố 7,5 và học viên xem lại được sau F5. Phiếu Writing vẫn có bốn nhận xét và bốn điểm gợi ý. |
+| Kiểm tra mã | Build backend và frontend đạt. 67 kiểm thử backend và 19 kiểm thử frontend đạt, không bỏ qua ca nào trong các bộ đã chọn. Vite còn cảnh báo import tĩnh và động của `attempt-sync.ts`. Đợt này không cần migration mới và chưa triển khai. |
+
+Xem [chi tiết cách kiểm tra](2026-12-13-khoi-phuc-cham-speaking-tu-ban-chep-loi.md). Các mục tiếp theo ghi nhận hành vi và kết quả theo thời điểm từng đợt.
 
 ### Rà soát trước khi đưa lên Git
 

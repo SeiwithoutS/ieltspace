@@ -18,8 +18,24 @@ test('AI một Task: band phần đó ghi rõ Task và không tính vào band tr
   assert.equal(view.band, 6);
   assert.equal(view.partialLabel, 'Band Task 2');
   assert.equal(view.criteria[0].name, 'Mức độ đáp ứng Task 2');
-  assert.equal(aiBandView({ overallBand: null, groups: [group(1, 5, 'TASK_ACHIEVEMENT', [5, 5, 5, 5])] }, false).partialLabel, 'Band Part 1');
   assert.equal(aiBandView({ overallBand: 6.5, groups: [group(1, 6, 'TASK_ACHIEVEMENT', [6, 6, 6, 6])] }, true).partialLabel, undefined);
+});
+
+test('Bảng điểm Speaking giữ bốn tiêu chí, hiển thị đúng điểm trống và band Part đã lưu', () => {
+  const codes = ['FLUENCY_COHERENCE', 'LEXICAL_RESOURCE', 'GRAMMATICAL_RANGE_ACCURACY', 'PRONUNCIATION'];
+  for (const audio of [null, 7]) {
+    const criteria = codes.map((code, index) => ({ code, score: [audio, 7, 6, audio][index] }));
+    const view = aiBandView({ overallBand: null, groups: [{ sectionNumber: 2, band: audio, criteria }] }, false);
+    assert.equal(view.band, audio);
+    assert.equal(view.partialLabel, 'Band Part 2');
+    assert.deepEqual(view.criteria.map(item => item.key), codes);
+    assert.deepEqual(view.criteria.map(item => item.score), [audio, 7, 6, audio]);
+  }
+  const teacher = teacherBandView({ overall: 7, scores: codes.map(criterionId => ({ criterionId, score: 7 })) },
+    codes.map(id => ({ id, name: id })), 'Band Part 2');
+  assert.equal(teacher.criteria.length, 4);
+  assert.equal(teacher.band, 7);
+  assert.equal(teacher.partialLabel, 'Band Part 2');
 });
 
 test('tiêu chí chưa có điểm giữ null', () => {

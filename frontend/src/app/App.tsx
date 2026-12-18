@@ -1,7 +1,8 @@
 import DesktopOnly from "../components/attempts/DesktopOnly";
 import {emailCallback} from '../lib/auth/auth-links';
-import {useAuth,refresh,logout,home,navigate,getAuthUser,recheckAuthProfile} from '../lib/auth/auth';
+import {useAuth,refresh,logout,home,navigate,getAuthUser,recheckAuthProfile,listenForLogout} from '../lib/auth/auth';
 import { upgradeLegacyDoneHash } from "../lib/attempts/done-route";
+import { flushPendingDeletes } from "../lib/attempts/attempt-sync";
 import { sweepAttemptStorage } from "../lib/attempts/attempt-storage";
 import { sampleHashReplaced } from "../lib/samples/sample-navigation";
 import { checkNavigation, whenNavigationAllowed } from "../lib/shared/navigation-guard";
@@ -32,11 +33,12 @@ const learnerStudyPages: readonly PageName[] = ['Profile', 'Flashcard', 'Student
 function resolve(name: string): PageName { name=name.split('?')[0]; return (aliases[name] || name) in pages ? (aliases[name] || name) as PageName : 'Main'; }
 export default function App() {
  const auth=useAuth();
+ useEffect(listenForLogout, []);
  useEffect(()=>{void refresh().catch(()=>{});},[]);
  // Dọn draft và bản ghi âm Speaking quá 24 giờ còn sót trên máy.
  useEffect(()=>{void sweepAttemptStorage();},[]);
  // Xóa lượt "Không lưu" còn xếp hàng khi trước đó mất mạng.
- useEffect(()=>{if(auth.user?.id)void import("../lib/attempts/attempt-sync").then(m=>m.flushPendingDeletes(auth.user?.id)).catch(()=>{});},[auth.user?.id]);
+ useEffect(()=>{if(auth.user?.id)void flushPendingDeletes(auth.user.id).catch(()=>{});},[auth.user?.id]);
  useEffect(() => {
   if (!auth.user?.id) return;
   function checkVisibleSession() {

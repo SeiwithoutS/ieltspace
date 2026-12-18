@@ -16,7 +16,7 @@ Base URL local là `http://localhost:3001/api`. Bảng dưới dùng đường d
 | POST /auth/google | Công khai, không cần body | 200 {url}, frontend điều hướng đến URL OAuth | GOOGLE_LOGIN_START_FAILED, 429, 503 |
 | GET /auth/google/callback | Trình duyệt quay về với code và cookie PKCE, hoặc lỗi provider | 303 tới frontend /auth/callback sau khi đặt cookie | Khi OAuth thất bại, chuyển hướng về /login với auth_error |
 
-**Dữ liệu phiên.** user có id, auth_user_id, full_name, display_name, email, avatar_url, role, status và must_change_password. Cờ này dùng để nhắc nhân sự đổi mật khẩu tạm. session có accessToken, expiresAt, expiresIn và tokenType. Cookie ielts_refresh_token là HttpOnly, path=/api/auth, Secure ở production, SameSite theo cấu hình. Cookie lưu 7 ngày. Các API này xác định người dùng từ phiên. BR-AUTH-001 áp dụng khi kiểm tra hồ sơ.
+**Dữ liệu phiên.** user có id, auth_user_id, full_name, display_name, email, avatar_url, role, status và must_change_password. Cờ này dùng để nhắc nhân sự đổi mật khẩu tạm. session có accessToken, expiresAt, expiresIn và tokenType. Cookie ielts_refresh_token là HttpOnly, path=/api/auth, Secure ở production, SameSite theo cấu hình. Cookie có hạn 48 giờ kể từ lần làm mới gần nhất. Khi Auth đã xoay token nhưng DB tạm lỗi, máy chủ giữ cookie mới và trả 503, chưa trả phiên truy cập. Các API này xác định người dùng từ phiên. BR-AUTH-001 áp dụng khi kiểm tra hồ sơ.
 
 **Lỗi.** HttpError trả {message,code}. Zod hoặc JSON hỏng trả 400 {message}. Bộ giới hạn tần suất đăng nhập có dạng {error:{code,message}}. 403 INVALID_ORIGIN khác với 403 PROFILE_NOT_FOUND/ACCOUNT_UNAVAILABLE. Frontend cần xử lý theo trạng thái HTTP và kiểu body thực tế.
 
@@ -140,7 +140,7 @@ Mỗi Task Writing có bốn tiêu chí và trích dẫn đã đối chiếu v�
 
 `prepareWritingInput` đọc form, số phiên bản, đề và nguyên văn theo Task của `exam_skill_id` đã lưu cho chủ lượt Luyện tập đã hoàn thành và còn hạn. Bài cũ dùng phạm vi từ section đã lưu hoặc từ các Task có văn bản hợp lệ nếu thiếu thông tin phạm vi. Với Task 1 Academic, hàm đọc ảnh JPG, PNG hoặc WebP từ bucket đề thi. Dữ liệu thiếu có mã `MISSING_RESPONSE`, `MISSING_PROMPT` hoặc `MISSING_TASK_IMAGE`. Backend giữ đầu vào trong bộ nhớ trong lúc xử lý và không trả về qua API trạng thái job. [Kiểm thử đầu vào Writing](PROGRESS/2026-12-06-tong-hop-cham-ai-speaking-writing.md#2026-12-06-ai-w-01-dau-vao-writing).
 
-Worker giới hạn tối đa ba lần nhận một job. Mỗi lần xử lý `SPEAKING_TRANSCRIPT` có tối đa sáu phút cho nhiều bản ghi và nhiều Part. Chấm Writing và phiên âm lại có tối đa hai phút. Lỗi tạm thời thử lại sau 15 và 30 giây. Với lỗi hạn mức có thể thử lại, lịch chạy tiếp cách ít nhất 60 và 120 giây hoặc theo `retryAt` muộn hơn. Worker có thể phục hồi job sau khi hết lease, dài hơn thời gian xử lý 30 giây. Khi bài hết hạn hoặc tài khoản bị xóa, dữ liệu kết quả và dẫn chứng được dọn khỏi job. [Kiểm tra worker](PROGRESS/2026-12-06-tong-hop-cham-ai-speaking-writing.md#2026-12-06-ai-ws-03-worker-cham-ai).
+Worker giới hạn tối đa ba lần nhận một job. Mỗi lần xử lý `SPEAKING_TRANSCRIPT` có tối đa sáu phút cho nhiều bản ghi và nhiều Part. Chấm Writing và phiên âm lại có tối đa hai phút. Lỗi tạm thời thử lại sau 15 và 30 giây. Với lỗi hạn mức có thể thử lại, lịch chạy tiếp cách ít nhất 60 và 120 giây hoặc theo `retryAt` muộn hơn. Worker có thể phục hồi job sau khi hết lease, dài hơn thời gian xử lý 30 giây. Khi bài hết hạn, API chỉ trả phần điểm được giữ lại. Việc dọn chi tiết tự động theo hạn phụ thuộc lịch dọn bài. Khi tài khoản hoặc bài đã bị xóa, worker vẫn dọn chi tiết của job. [Kiểm tra worker](PROGRESS/2026-12-06-tong-hop-cham-ai-speaking-writing.md#2026-12-06-ai-ws-03-worker-cham-ai).
 
 ### Khóa và model Gemini
 
@@ -262,6 +262,16 @@ Backend có tác vụ kiểm tra mỗi 30 giây khi đang chạy. Hạ tầng ch
 
 `GET /samples/:id/assets/url?path=...` kiểm tra bài còn công khai, tệp thuộc bản đã công bố và còn sẵn sàng, rồi trả liên kết tạm có hạn. Trình phát giữ liên kết trong bộ nhớ của phiên xem.
 
+## Xem trước dữ liệu đến hạn
+
+Từ thư mục `backend` sau khi build, chạy `npm run cleanup:preview`. Lệnh chỉ chấp nhận chế độ xem trước. Ba nhóm dùng cùng một giao dịch PostgreSQL `REPEATABLE READ, READ ONLY`. Kết quả JSON chỉ chứa số đếm và dung lượng theo metadata, không tải nội dung hay liên hệ kho tệp.
+
+- `attempts.expired` và `abandoned` đếm bài W/S hết hạn và bài bỏ dở từ 48 giờ. `protectedAttempts` đếm bài đang giữ hoặc có yêu cầu chờ phân công, đã phân công. Các bài này được loại khỏi diện hết hạn và bỏ dở.
+- `audioFiles`, `recordedBytes`, `textRows` và `aiJobs` thuộc hai nhóm đến hạn. `pendingFiles` đếm riêng tệp đã đánh dấu xóa còn đường dẫn ngoài hai nhóm này. Dung lượng thực của tệp chưa được kiểm chứng trên kho.
+- `sampleMedia` và `vocabularyImages` đếm mọi ứng viên theo điều kiện của từng tác vụ trước giới hạn kích thước lô.
+
+Khi dọn W/S, việc giữ điểm AI và xóa chi tiết, bản chép lời, dẫn chứng diễn ra trong giao dịch đánh dấu xóa nội dung. Tác vụ AI chỉ tự dọn theo thời hạn khi `ATTEMPT_CLEANUP_WORKER_ENABLED` được bật. Việc chặn đọc sau hạn, xử lý tài khoản hoặc nội dung đã xóa và lệnh dọn thủ công có hiệu lực độc lập với lịch.
+
 ## Job dọn media bài mẫu
 
 `npm run samples:cleanup-media` xem trước. `npm run samples:cleanup-media -- --apply` dọn tối đa 100 mục mỗi lần. Media từ 7 ngày trở lên chỉ được dọn khi không còn tham chiếu trong bản nháp hoặc bản công bố. Mục đã chuyển `DELETING` được thử lại nếu kho lưu trữ lỗi. Cần SQL 11–12 và bucket riêng tư `STORAGE_BUCKET_SAMPLE_ASSETS`.
@@ -276,7 +286,7 @@ Backend có tác vụ kiểm tra mỗi 30 giây khi đang chạy. Hạ tầng ch
 | POST /api/admin/vocabulary/media/image | Chọn `{ id }` từ lần tra ảnh. Wikipedia và Unsplash trả URL nguồn. Pixabay được chọn sẽ lưu vào R2, trả tham chiếu ổn định, URL xem trước và thông tin ghi công. |
 | GET /api/admin/vocabulary/media/preview | Quản lý gửi `image` là mã tham chiếu để lấy URL xem trước mới. |
 | GET /api/vocabulary/sets/images/:id | Trả 302 đến URL ký 60 giây nếu có bộ đang công bố dùng ảnh. Trả 404 khi không còn bộ đang công bố nào dùng ảnh. |
-| POST /api/admin/vocabulary/media/cleanup | Quản lý dọn tối đa 25 ảnh từ 24 giờ trở lên không còn tham chiếu trong nháp hoặc bản công bố, kể cả bản đã ẩn. Trả `{ removed, pending }`. Tệp lỗi có thể dọn lại. |
+| POST /api/admin/vocabulary/media/cleanup | Quản lý dọn tối đa 25 ảnh đã lưu hơn 24 giờ không còn tham chiếu trong nháp hoặc bản công bố, kể cả bản đã ẩn. Trả `{ removed, pending }`. Tệp lỗi có thể dọn lại. |
 
 Bản nháp lưu `vocab-image:<uuid>` cho ảnh từ và ảnh bìa trên R2. Danh sách quản lý và API đọc nháp trả thêm URL xem trước có hạn 5 phút. URL ký chỉ dùng để hiển thị. Ảnh bên ngoài qua HTTPS và bìa màu vẫn đọc được. Giữ ảnh công bố cũ cho tới khi công bố lại thay đổi từ nháp.
 

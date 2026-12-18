@@ -33,7 +33,7 @@ test('CREDIT-01, GRADE-01/02/03, SPK-11, USER-01, NOTIF-01 trên PostgreSQL cô 
     for (const file of ['01_tao_cau_truc_moi.sql', '05_danh_muc_bo_de.sql', '06_quy_tac_cham_ws.sql',
       '14_learner_study_history.sql', '15_learner_activity.sql', '16_learner_checkins.sql',
       '18_ma_bao_mat_quan_tri.sql', '20_account_deletion.sql', '21_notifications_support_reports.sql',
-      '23_announcements_and_notification_settings.sql', '26_speaking_attempts.sql', '30_ai_feedback_jobs.sql', '33_weekly_grading_credits.sql',
+      '23_announcements_and_notification_settings.sql', '26_speaking_attempts.sql', '30_ai_feedback_jobs.sql', '31_ai_feedback_worker.sql', '33_weekly_grading_credits.sql',
       '34_ai_feedback_previous_transcript.sql', '35_ai_feedback_jobs_by_mode.sql', '36_ai_feedback_speaking_transcript.sql',
       '37_ai_feedback_repeat_transcription.sql', '38_ai_feedback_retained_band.sql']) {
       await db.exec(await readFile(new URL('../../docs/csdl/' + file, import.meta.url), 'utf8'));
@@ -316,6 +316,16 @@ test('CREDIT-01, GRADE-01/02/03, SPK-11, USER-01, NOTIF-01 trên PostgreSQL cô 
     await assert.rejects(reviews.teacherAudio(teacher2, partialRequest, 'p3q0'), { statusCode: 404 });
     const partialScores = scoresFor(partial.rubric, group => group.number === 1 ? 6 : 7);
     assert.equal((await reviews.save(teacher1, partialRequest, { scores: partialScores, generalComment: 'Speaking Part 1 và 3' }, true)).overall, 6.5);
+    let reads = 0;
+    const boundary = createReviewService(sql, { createDownloadUrl() { assert.fail('Audio hết hạn trước khi ký'); } },
+      () => new Date(+now + 30 * day - (reads++ === 0 ? 2000 : 0)));
+    await assert.rejects(boundary.teacherAudio(teacher1, partialRequest, 'p3q0'), { statusCode: 410 });
+    reads = 0;
+    const expiredDuringRead = await boundary.teacherView(teacher1, partialRequest);
+    assert.equal(expiredDuringRead.contentStatus, 'EXPIRED');
+    assert.deepEqual(expiredDuringRead.recordings, []);
+    assert.equal(expiredDuringRead.speakingReference, undefined);
+    assert.equal(expiredDuringRead.review.overall, 6.5);
     const stillAvailable = createReviewService(sql, storage, () => new Date(+now + 15 * day));
     assert.deepEqual((await stillAvailable.teacherView(teacher1, partialRequest)).speakingReference.transcripts, [restoredTranscript]);
     assert.equal((await createReviewService(sql, storage, () => new Date(+now + 30 * day))
@@ -393,6 +403,18 @@ test('CREDIT-01, GRADE-01/02/03, SPK-11, USER-01, NOTIF-01 trên PostgreSQL cô 
     assert.equal((await reviews.learnerView(legacyLearner, legacyId)).review.overall, 7);
     assert.equal((await db.query('SELECT band_score FROM public.skill_attempts WHERE id=$1', [legacyId])).rows[0].band_score, null);
 
+    await db.exec('BEGIN');
+    const { readLearnerResults } = await import('../dist/modules/learner/study-overview.js');
+    await db.query("UPDATE public.grading_reviews SET published_at=now() WHERE grading_request_id=$1", [legacyRequest]);
+    await db.query("UPDATE public.skill_attempts SET completed_at=now() WHERE id=$1", [legacyId]);
+    for (const deleted of [false, true]) {
+      if (deleted) await db.query("UPDATE public.skill_attempts SET content_status='DELETED',content_deleted_at=now() WHERE id=$1", [legacyId]);
+      const [row] = (await readLearnerResults(sql, legacyLearner, { kind: 'all', group: 'WS' })).items;
+      assert.deepEqual([row.band, row.bandSource, row.sections], [7, 'TEACHER', [2]]);
+      assert.deepEqual((await readLearnerResults(sql, legacyLearner, { kind: 'band' })).items, []);
+    }
+
+    await db.exec('ROLLBACK');
     const teacher = await user('GV nhận bài', 'TEACHER');
     await db.exec('UPDATE public.teacher_permissions SET is_accepting=false');
     await db.query("INSERT INTO public.teacher_permissions(teacher_id,skill,max_pending) VALUES ($1,'SPEAKING',0)", [teacher]);

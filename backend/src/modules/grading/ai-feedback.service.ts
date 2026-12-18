@@ -1,3 +1,4 @@
+import { retainedBandOnExpiry } from './ai-feedback-retention.js';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../../lib/prisma.js';
@@ -23,24 +24,6 @@ type Job = { id: string; skillAttemptId: string; examSkillId: string; rubricRule
   status: Submitted['status']; details: Record<string, unknown>; updatedAt: Date; revision: number; leaseUntil: Date | null;
   previousTranscript: unknown; transcriptRows: unknown };
 type Client = Pick<typeof prisma, '$queryRaw' | '$executeRaw'>;
-
-// Giữ số điểm khi xóa nội dung, kể cả bài lẻ và bản chép lời của lần chấm cũ.
-export const retainedBandOnExpiry = Prisma.sql`COALESCE((
-  SELECT jsonb_build_object('at', j.updated_at, 'overallBand', result->'overallBand',
-    'groups', COALESCE((SELECT jsonb_agg(jsonb_build_object(
-      'sectionNumber', g->'sectionNumber', 'band', g->'band',
-      'criteria', COALESCE((SELECT jsonb_agg(jsonb_build_object('code', c->'code', 'score', c->'score'))
-        FROM jsonb_array_elements(g->'criteria') c), '[]'::jsonb)))
-      FROM jsonb_array_elements(result->'groups') g), '[]'::jsonb))
-  FROM (VALUES
-    (1, CASE WHEN j.status IN ('COMPLETED','INSUFFICIENT_EVIDENCE') THEN j.details->'result' END),
-    (2, j.previous_transcript->'result')
-  ) AS candidates(priority, result)
-  WHERE jsonb_typeof(result->'overallBand')='number'
-    OR jsonb_path_exists(result, '$.groups[*].band ? (@.type() == "number")')
-    OR jsonb_path_exists(result, '$.groups[*].criteria[*].score ? (@.type() == "number")')
-  ORDER BY priority LIMIT 1
-), j.retained_band)`;
 
 const jobColumns = Prisma.sql`id, skill_attempt_id AS "skillAttemptId", exam_skill_id AS "examSkillId", rubric_rule_id AS "rubricRuleId",
   mode, sections, status, details, updated_at AS "updatedAt", revision, lease_until AS "leaseUntil",

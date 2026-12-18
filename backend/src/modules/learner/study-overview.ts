@@ -327,27 +327,39 @@ export async function readLearnerResults(db: typeof prisma, userId: string, quer
       SELECT sa.id, concat_ws(' · ',es.name,e.title) AS title,sa.completed_at,sk.skill,sk.form,a.attempt_type AS scope,
         CASE WHEN ${scoreScope} THEN CASE WHEN sk.skill IN ('LISTENING','READING') THEN
             CASE WHEN sa.band_score BETWEEN 0 AND 9 THEN sa.band_score::float8 END
-          WHEN pub.at IS NOT NULL THEN CASE WHEN sa.band_score BETWEEN 0 AND 9 THEN sa.band_score::float8 END
+          WHEN pub.at IS NOT NULL THEN CASE WHEN pub.band BETWEEN 0 AND 9 THEN pub.band::float8 END
           ELSE ai.band END END AS band,
         CASE WHEN sk.skill IN ('WRITING','SPEAKING') AND ${scoreScope} THEN
-          CASE WHEN pub.at IS NOT NULL AND sa.band_score BETWEEN 0 AND 9 THEN 'TEACHER' WHEN ai.band IS NOT NULL THEN 'AI' END END AS "bandSource",
+          CASE WHEN pub.at IS NOT NULL THEN 'TEACHER' WHEN ai.band IS NOT NULL THEN 'AI' END END AS "bandSource",
         CASE WHEN a.attempt_type IN ('SECTION','QUESTION_GROUP') AND sk.skill IN ('LISTENING','READING')
           AND sa.accuracy BETWEEN 0 AND 100 THEN sa.accuracy::float8 END AS accuracy,
         CASE WHEN sk.skill IN ('LISTENING','READING') THEN sa.correct_count END AS correct,
         CASE WHEN sk.skill IN ('LISTENING','READING') THEN sa.total_questions END AS total,
         sa.content_status AS "contentStatus", sa.content_expires_at AS "contentExpiresAt",
         lg.id AS "gradingId", lg.status AS "gradingStatus", lg.cancel_reason AS "gradingCancelReason", lg.assignment_deadline AS "gradingDeadlineAt",
-        (sk.skill IN ('WRITING','SPEAKING') AND EXISTS (
-          SELECT 1 FROM public.grading_requests pr JOIN public.grading_reviews pv ON pv.grading_request_id=pr.id
-          WHERE pr.skill_attempt_id=sa.id AND pv.status='PUBLISHED' AND pv.published_at <= statement_timestamp()
-        )) AS published,
+        (pub.at IS NOT NULL) AS published,
         CASE WHEN sk.skill='SPEAKING' THEN (SELECT count(*)::int FROM public.submission_contents sc
           WHERE sc.skill_attempt_id=sa.id AND sc.recording_status='UPLOADED') END AS "recordingCount",
-        sa.mode AS "attemptMode", a.selected_scope AS "selectedScope"
+        sa.mode AS "attemptMode", CASE WHEN a.selected_scope->'wsSections' IS NULL AND pub.part IS NOT NULL
+          THEN jsonb_build_object('wsSections', jsonb_build_array(pub.part)) ELSE a.selected_scope END AS "selectedScope"
       FROM public.attempts a JOIN public.skill_attempts sa ON sa.attempt_id=a.id
       JOIN public.exam_skills sk ON sk.id=sa.exam_skill_id AND sk.exam_id=a.exam_id
       JOIN public.exams e ON e.id=a.exam_id JOIN public.exam_sets es ON es.id=e.exam_set_id
-      CROSS JOIN LATERAL (SELECT CASE WHEN sk.skill IN ('WRITING','SPEAKING') THEN ${publishedBandAt} END AS at) pub
+      LEFT JOIN LATERAL (
+        SELECT rv.published_at AS at, section.part,
+          COALESCE(sa.band_score, CASE WHEN ${query.kind === 'all'} AND section.part IS NOT NULL
+            AND (a.selected_scope->'wsSections' IS NULL OR a.selected_scope->'wsSections'=jsonb_build_array(section.part))
+            THEN rv.overall_score END) AS band
+        FROM public.grading_requests gr JOIN public.grading_reviews rv ON rv.grading_request_id=gr.id
+        LEFT JOIN LATERAL (
+          SELECT min(sec.order_no) AS part FROM public.grading_scores gs
+          JOIN public.exam_sections sec ON sec.id=gs.section_id AND sec.exam_skill_id=sa.exam_skill_id
+          WHERE gs.grading_review_id=rv.id HAVING count(DISTINCT sec.id)=1
+        ) section ON sa.band_score IS NULL
+        WHERE gr.skill_attempt_id=sa.id AND gr.status='COMPLETED' AND rv.status='PUBLISHED'
+          AND rv.published_at<=statement_timestamp()
+        ORDER BY rv.published_at DESC,rv.id DESC LIMIT 1
+      ) pub ON sk.skill IN ('WRITING','SPEAKING')
       ${aiBandLateral}
       LEFT JOIN LATERAL (SELECT g.id,g.status,g.cancel_reason,g.assignment_deadline FROM public.grading_requests g
         WHERE g.skill_attempt_id=sa.id ORDER BY (g.status<>'CANCELLED') DESC,g.requested_at DESC,g.id DESC LIMIT 1) lg ON sk.skill IN ('WRITING','SPEAKING')

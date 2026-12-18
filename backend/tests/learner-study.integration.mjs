@@ -37,7 +37,10 @@ test('Study goals, Flashcard sessions and check-ins persist with independent pro
         content_status text DEFAULT 'AVAILABLE', content_expires_at timestamptz, mode text);
       CREATE TABLE public.grading_requests (id uuid primary key, skill_attempt_id uuid, status text,
         cancel_reason text, assignment_deadline timestamptz, requested_at timestamptz);
-      CREATE TABLE public.grading_reviews (grading_request_id uuid, status text, published_at timestamptz);
+      CREATE TABLE public.grading_reviews (grading_request_id uuid, status text, published_at timestamptz,
+        id uuid default gen_random_uuid(), overall_score numeric);
+      CREATE TABLE public.grading_scores (grading_review_id uuid, section_id uuid);
+      CREATE TABLE public.exam_sections (id uuid primary key, exam_skill_id uuid, order_no int);
       CREATE TABLE public.submission_contents (skill_attempt_id uuid, recording_status text);
       CREATE TABLE public.ai_feedback_jobs (id uuid primary key default gen_random_uuid(), skill_attempt_id uuid, exam_skill_id uuid, mode text, status text,
         details jsonb default '{}'::jsonb, retained_band jsonb, updated_at timestamptz default now());

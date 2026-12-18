@@ -426,7 +426,7 @@ const unusedMedia = Prisma.sql`
   )
 `;
 
-function cleanupCandidates(db: Database, lock: boolean) {
+function cleanupCandidates(db: Database) {
   return db.$queryRaw<CleanupCandidate[]>(Prisma.sql`
     select a.id, a.path
     from public.sample_media_assets a
@@ -435,18 +435,24 @@ function cleanupCandidates(db: Database, lock: boolean) {
     where ${unusedMedia}
     order by (a.state = 'DELETING') desc, a.created_at, a.id
     limit 100
-    ${lock ? Prisma.sql`for update of s skip locked` : Prisma.empty}
+    for update of s skip locked
   `);
 }
 
+export async function previewSampleMedia(prisma: Database) {
+  const [row] = await prisma.$queryRaw<{ candidates: number }[]>(Prisma.sql`
+    SELECT count(*)::int AS candidates FROM public.sample_media_assets a
+    JOIN public.sample_answers s ON s.id=a.sample_id
+    LEFT JOIN public.sample_answer_drafts d ON d.sample_id=s.id
+    WHERE ${unusedMedia}`);
+  return row;
+}
+
 export async function cleanupSampleMedia(prisma: PrismaClient, apply: boolean) {
-  if (!apply) {
-    const candidates = await cleanupCandidates(prisma, false);
-    return { candidates: candidates.length, removed: 0, failed: 0 };
-  }
+  if (!apply) return { ...await previewSampleMedia(prisma), removed: 0, failed: 0 };
   const { client, bucket } = await privateStorage();
   const candidates = await prisma.$transaction(async tx => {
-    const locked = await cleanupCandidates(tx, true);
+    const locked = await cleanupCandidates(tx);
     if (!locked.length) return [];
 
     // Draft saves and publication hold the same sample locks. Re-read after

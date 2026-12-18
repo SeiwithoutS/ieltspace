@@ -12,6 +12,8 @@ import { errorHandler } from './middleware/error-handler.js';
 import { serverTiming } from './middleware/server-timing.js';
 
 export const app = express();
+// Render chuyển tiếp IP qua proxy cuối. Không tin toàn bộ chuỗi do client gửi.
+if (env.nodeEnv === 'production' && process.env.RENDER === 'true') app.set('trust proxy', 1);
 app.disable('x-powered-by');
 app.use(serverTiming);
 app.use(compression({ threshold: 1024 }));

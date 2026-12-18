@@ -705,6 +705,18 @@ test('Admin account history, staff creation, MFA, deletion and protection agains
   assert.deepEqual((await db.query('SELECT skill,max_pending FROM public.teacher_permissions WHERE teacher_id=$1', [recovered.id])).rows,
     [{ skill: 'WRITING', max_pending: 10 }]);
   assert.equal((await retryStaff(previousStaff)).status, 409);
+  Object.defineProperty(prisma, '$queryRaw', {
+    configurable: true, value: async () => { throw new Error('Temporary fixture outage'); },
+  });
+  try {
+    const interrupted = await request('/auth/refresh', refresh);
+    assert.equal(interrupted.status, 503);
+    assert.equal(interrupted.body.code, 'AUTH_UNAVAILABLE');
+    assert.ok(interrupted.cookies.some(cookie => cookie.startsWith('ielts_refresh_token=test-refresh;') && cookie.includes('Max-Age=172800')));
+    assert.equal(interrupted.body.session, undefined);
+  } finally {
+    Object.defineProperty(prisma, '$queryRaw', { value: internal.$queryRaw, configurable: true });
+  }
   for (const [path, options] of [['/auth/login', password], ['/auth/refresh', refresh]]) {
     const signedIn = await request(path, options);
     assert.equal(signedIn.status, 200);

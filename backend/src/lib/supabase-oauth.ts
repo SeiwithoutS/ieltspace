@@ -19,9 +19,8 @@ const verifierCookieOptions: CookieOptions = {
   httpOnly: true,
   secure: env.NODE_ENV === "production",
 
-  // Callback là điều hướng từ Supabase về backend.
-  // Lax cho phép cookie đi cùng điều hướng GET cấp cao nhất.
-  sameSite: "lax",
+  // Fetch khác site cần None để lưu cookie. Lax cho phép callback GET từ Supabase.
+  sameSite: env.COOKIE_SAME_SITE === "none" ? "none" : "lax",
 
   path: "/api/auth/google",
 };

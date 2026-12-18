@@ -337,24 +337,22 @@ authRouter.post(
       );
     }
 
+    invalidateUserCache(data.user.id);
+    let user;
     try {
-      invalidateUserCache(data.user.id);
-      const user = await findActiveUser(data.user.id, true);
-
-      // Refresh token có thể được xoay vòng.
-      // Luôn cập nhật cookie bằng token mới.
-      setRefreshCookie(res, data.session.refresh_token);
-
-      res.json({
-        user,
-        session: sessionResponse(data.session),
-      });
+      user = await findActiveUser(data.user.id, true);
     } catch (error) {
-      await supabase.auth.signOut({ scope: "local" });
-      clearRefreshCookie(res);
-
-      throw error;
+      if (error instanceof HttpError && error.statusCode === 403) {
+        clearRefreshCookie(res);
+        await supabase.auth.signOut({ scope: "local" });
+        throw error;
+      }
+      // Supabase đã xoay token. Giữ cookie để thử lại khi DB phục hồi, chưa cấp phiên cho trình duyệt.
+      setRefreshCookie(res, data.session.refresh_token);
+      throw new HttpError(503, "AUTH_UNAVAILABLE", "Chưa thể kiểm tra hồ sơ. Vui lòng thử lại.");
     }
+    setRefreshCookie(res, data.session.refresh_token);
+    res.json({ user, session: sessionResponse(data.session) });
   })
 );
 authRouter.post(

@@ -85,12 +85,20 @@ const unreferenced = Prisma.sql`
     WHERE v.definitions->0->>'image' = ('vocab-image:' || a.id))
 `;
 
+const obsoleteImage = Prisma.sql`a.created_at < now() - interval '1 day' AND ${unreferenced}`;
+
+export async function previewVocabularyImages(db: Pick<PrismaClient, '$queryRaw'>) {
+  const [row] = await db.$queryRaw<{ candidates: number }[]>`
+    SELECT count(*)::int AS candidates FROM public.vocabulary_image_assets a WHERE ${obsoleteImage}`;
+  return row;
+}
+
 export async function pruneVocabularyImages(db: PrismaClient) {
   if (!r2Configured) throw new HttpError(503, 'VOCABULARY_STORAGE_UNAVAILABLE', 'Chưa cấu hình kho ảnh từ vựng.');
   const candidates = await db.$transaction(async tx => {
     const rows = await tx.$queryRaw<{ id: string }[]>`
       SELECT a.id FROM public.vocabulary_image_assets a
-      WHERE a.created_at < now() - interval '1 day' AND ${unreferenced}
+      WHERE ${obsoleteImage}
       ORDER BY a.created_at, a.id LIMIT 25 FOR UPDATE OF a SKIP LOCKED
     `;
     if (!rows.length) return [];

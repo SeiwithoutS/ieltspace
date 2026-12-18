@@ -27,7 +27,7 @@ function assertRetained(job, result) {
 
 test('W/S đã lưu: quyền, phạm vi, đếm phiên và chạy lại job dọn trên PostgreSQL', { skip: !pgModule, timeout: 45_000 }, async t => {
   Object.assign(process.env, {
-    NODE_ENV: 'test', FRONTEND_ORIGIN: 'http://localhost:3000', AUTH_EMAIL_REDIRECT_URL: 'http://localhost:3000/login',
+    NODE_ENV: 'test', ATTEMPT_CLEANUP_WORKER_ENABLED: 'true', FRONTEND_ORIGIN: 'http://localhost:3000', AUTH_EMAIL_REDIRECT_URL: 'http://localhost:3000/login',
     SUPABASE_URL: 'https://example.supabase.co', SUPABASE_PUBLISHABLE_KEY: 'test-key',
     DATABASE_URL: 'postgresql://unused:unused@localhost:1/unused',
     AI_FEEDBACK_GROQ_FREE_TIER_CONFIRMED: 'true',
@@ -45,8 +45,8 @@ test('W/S đã lưu: quyền, phạm vi, đếm phiên và chạy lại job dọ
   const { createAttemptsRepository } = await import('../dist/modules/attempts/attempts.repository.js');
   const { createAiFeedbackService } = await import('../dist/modules/grading/ai-feedback.service.js');
   const { createGradingService } = await import('../dist/modules/grading/grading.service.js');
-  const { cleanupAttemptContent } = await import('../dist/modules/attempts/attempts.service.js');
-  const { startAttemptCleanupWorker } = await import('../dist/jobs/attempt-cleanup.js');
+  const { cleanupAttemptContent, createAttemptsService } = await import('../dist/modules/attempts/attempts.service.js');
+  const { startAttemptCleanupWorker, previewAttemptCleanup } = await import('../dist/jobs/attempt-cleanup.js');
   const { historyQuery, readLearnerResults, readLearnerDashboard, readLearningProgress } = await import('../dist/modules/learner/study-overview.js');
   const db = new PGlite();
   let stop;
@@ -464,6 +464,16 @@ test('W/S đã lưu: quyền, phạm vi, đếm phiên và chạy lại job dọ
     await assert.rejects(url(owner), { statusCode: 410 });
     assert.equal((await saved(owner)).body.tasks[0].text, text);
     assert.equal((await call('/:id','get',{ id: w })).body.contentExpiresAt, null);
+    const preview = await previewAttemptCleanup(sql, now);
+    assert.equal(preview.expired, 1);
+    assert.equal(preview.abandoned, 1);
+    assert.equal(preview.pendingFiles, 1);
+    assert.equal(preview.protectedAttempts, 1);
+    assert.ok(preview.recordedBytes > 0);
+    assert.ok(preview.audioFiles > 0);
+    assert.deepEqual(await previewAttemptCleanup(sql, now), preview);
+    const backup = await db.dumpDataDir('none');
+    const savedFiles = new Set(files);
     const sweep = () => cleanupAttemptContent(deps);
     const runs = [];
     let keepAlive;
@@ -484,10 +494,20 @@ test('W/S đã lưu: quyền, phạm vi, đếm phiên và chạy lại job dọ
     stop = undefined;
     assert.deepEqual(runs, [{ expired: 1, abandoned: 1, retried: 1, failed: 0 }, { expired: 0, abandoned: 0, retried: 0, failed: 0 }]);
     assert.equal(files.size, 0);
+    const restored = new PGlite({ loadDataDir: backup });
+    try {
+      assert.deepEqual(await previewAttemptCleanup(client(restored), now), preview);
+      const paths = (await restored.query('SELECT audio_path FROM public.submission_contents WHERE audio_path IS NOT NULL')).rows;
+      assert.ok(paths.length > 0);
+      for (const { audio_path } of paths) assert.ok(savedFiles.has(audio_path));
+    } finally { await restored.close(); }
     assert.equal((await repo.getAttempt(stale)).status, 'ABANDONED');
     assert.equal((await db.query('SELECT status FROM public.attempts WHERE id=$1', [lr])).rows[0].status, 'IN_PROGRESS');
     await db.query(`UPDATE public.skill_attempts SET content_status='AVAILABLE',content_expires_at=initial_expires_at WHERE id=$1`, [w]);
     await assert.rejects(saved(owner), { statusCode: 410 });
+    let ticks = 0;
+    const atBoundary = createAttemptsService({ ...deps, clock: () => new Date(+now - (ticks++ === 0 ? 1000 : 0)) });
+    await assert.rejects(atBoundary.getWritingText(owner, w, 'task1'), { statusCode: 410 });
     assert.equal((await sweep()).expired, 1);
     assert.equal((await history()).items.length, 2);
     assert.equal((await db.query('SELECT text_content FROM public.submission_contents WHERE skill_attempt_id=$1', [w])).rows[0].text_content, null);
@@ -1019,6 +1039,9 @@ test('W/S đã lưu: quyền, phạm vi, đếm phiên và chạy lại job dọ
           const original = (await repo.getAttempt(id)).contentExpiresAt;
           await db.query('UPDATE public.skill_attempts SET content_expires_at=$2 WHERE id=$1', [id, clock()]);
           try {
+            const paused = queue(async () => assert.fail('Không gọi AI cho bài hết hạn'), { cleanupExpired: false });
+            await paused.runOnce();
+            assert.deepEqual((await row()).details, { result, transcripts });
             await queue(async () => assert.fail('Không được nhận job khi pilot tắt'), { acceptsJobs: () => false }).runOnce();
             const expired = await row();
             assert.equal(expired.status, 'EXPIRED');
@@ -1310,13 +1333,20 @@ test('W/S đã lưu: quyền, phạm vi, đếm phiên và chạy lại job dọ
             return jobs.read(user, id);
           };
 
-          const expireWriting = async (id, scored, direct = false) => {
+          const expireWriting = async (id, scored, method = 'queue') => {
             await db.query('UPDATE public.skill_attempts SET content_expires_at=$2 WHERE id=$1', [id, now]);
             const read = async () => (await db.query('SELECT * FROM public.ai_feedback_jobs WHERE id=$1', [scored.jobId])).rows[0];
             const before = await read();
             const cleanup = createAiFeedbackQueue({ db: sql, clock: () => now, sampleIds: [], process: async () => assert.fail('Unexpected job') });
-            if (direct) await jobs.transition(scored.jobId, before.revision, { status: 'EXPIRED' });
-            else await cleanup.runOnce();
+            if (method === 'transition') await jobs.transition(scored.jobId, before.revision, { status: 'EXPIRED' });
+            else if (method === 'attempt') {
+              const preview = await previewAttemptCleanup(sql, now);
+              assert.ok(preview.aiJobs > 0 && preview.textRows > 0);
+              assert.deepEqual(await read(), before);
+              assert.ok((await repo.claimExpiredContent(now, 100)).some(item => item.id === id));
+              const contents = await db.query('SELECT text_content FROM public.submission_contents WHERE skill_attempt_id=$1', [id]);
+              assert.ok(contents.rows.length && contents.rows.every(row => row.text_content === null));
+            } else await cleanup.runOnce();
             const after = await read();
             assertRetained(after, scored.result);
             const { at, ...scores } = after.retained_band;
@@ -1383,7 +1413,7 @@ test('W/S đã lưu: quyền, phạm vi, đếm phiên và chạy lại job dọ
             assert.equal(scored.result.versions.promptVersion, 'writing-task-v4');
             assert.equal(Number((await db.query('SELECT band_score FROM public.skill_attempts WHERE id=$1', [id])).rows[0].band_score), 7.5);
             assert.equal((await jobs.read(learner, id)).jobId, scored.jobId);
-            await expireWriting(id, scored, true);
+            await expireWriting(id, scored, 'transition');
           });
 
           await writingTest.test('General luyện Task 2 chỉ trả band Task và kiểm mốc 0,75', async () => {
@@ -1395,7 +1425,7 @@ test('W/S đã lưu: quyền, phạm vi, đếm phiên và chạy lại job dọ
             assert.equal(result.result.overallBand, null);
             assert.equal(result.result.groups[0].band, 7);
             assert.equal(result.result.groups[0].criteria[0].code, 'TASK_RESPONSE');
-            await expireWriting(id, result);
+            await expireWriting(id, result, 'attempt');
           });
 
           await writingTest.test('Academic thiếu ảnh giữ ba tiêu chí hỗ trợ và band của Task đủ căn cứ', async () => {

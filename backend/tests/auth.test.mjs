@@ -7,6 +7,9 @@ process.env.SUPABASE_URL='https://example.supabase.co';
 process.env.SUPABASE_PUBLISHABLE_KEY='test-key';
 process.env.DATABASE_URL='postgresql://test:test@localhost:5432/test';
 const {app}=await import('../dist/app.js');
+test('Direct local requests do not trust forwarded IP headers', () => {
+ assert.equal(app.get('trust proxy'), false);
+});
 test('Supabase client initializes on the supported Node runtime', async()=>{
  const {createAuthClient}=await import('../dist/lib/supabase.js');
  const client=createAuthClient();
@@ -44,7 +47,7 @@ test('Auth rejects invalid requests before contacting Supabase', async()=>{
  } finally {await new Promise(resolve=>server.close(resolve));}
 });
 
-test('Verification resend uses the signup flow and reports throttling', async t => {
+test('Signup, resend and recovery use distinct redirects and handle provider errors', async t => {
  const nativeFetch = globalThis.fetch;
  let providerCode;
  let providerCalls = 0;
@@ -63,9 +66,13 @@ test('Verification resend uses the signup flow and reports throttling', async t 
     { status: 400, headers: { 'X-Supabase-Api-Version': '2024-01-01' } });
   }
   providerCalls++;
-  assert.equal(url.pathname, '/auth/v1/resend');
-  assert.equal(url.searchParams.get('redirect_to'), process.env.AUTH_EMAIL_REDIRECT_URL);
-  assert.equal(body.type, 'signup');
+  if (url.pathname === '/auth/v1/recover') {
+   assert.equal(url.searchParams.get('redirect_to'), process.env.FRONTEND_ORIGIN + '/reset-password');
+  } else {
+   assert.equal(url.pathname, '/auth/v1/resend');
+   assert.equal(url.searchParams.get('redirect_to'), process.env.AUTH_EMAIL_REDIRECT_URL);
+   assert.equal(body.type, 'signup');
+  }
   if (!providerCode) return Response.json({});
   const status = providerCode === 'over_email_send_rate_limit' ? 429
    : providerCode === 'unexpected_failure' ? 500 : 400;
@@ -102,6 +109,20 @@ test('Verification resend uses the signup flow and reports throttling', async t 
   assert.equal((await post(signup, email)).status, 503);
   assert.equal((await post(signup, email)).status, 429);
   assert.equal(providerCalls, 4);
+  providerCode = undefined;
+  const recover = () => post('/forgot-password', email);
+  const sent = await recover();
+  assert.equal(sent.status, 202);
+  assert.equal(sent.headers.get('set-cookie'), null);
+  providerCode = 'user_not_found';
+  const missing = await recover();
+  assert.equal(missing.status, 202);
+  assert.deepEqual(await missing.json(), await sent.json());
+  providerCode = 'over_email_send_rate_limit';
+  assert.equal((await recover()).status, 429);
+  providerCode = 'unexpected_failure';
+  assert.equal((await recover()).status, 503);
+  assert.equal(providerCalls, 8);
  } finally {
   await new Promise(resolve => server.close(resolve));
  }

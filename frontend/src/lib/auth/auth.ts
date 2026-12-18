@@ -24,7 +24,7 @@ let snapshot:{user:AuthUser|null;ready:boolean;error:string}={user,ready,error:'
 function publish(error='') { snapshot={user,ready,error}; listeners.forEach(fn=>fn()); window.dispatchEvent(new Event('ieltspace-account-change')); }
 export function getAuthUser(){return user;}
 export function useAuth(){return useSyncExternalStore(fn=>{listeners.add(fn);return ()=>{listeners.delete(fn);};},()=>snapshot);}
-const base=(import.meta as any).env.VITE_API_URL || 'http://localhost:3001/api';
+const base=((import.meta as any).env?.VITE_API_URL || 'http://localhost:3001/api').replace(/\/$/, '');
 async function request(path:string,body?:unknown,token?:string){
  const headers: Record<string, string> = {'Content-Type':'application/json'};
  if (token) headers.Authorization = `Bearer ${token}`;
@@ -38,9 +38,41 @@ function scheduleRefresh() {
  if (user && !signingOut) timer = setTimeout(() => { void refresh().catch(() => {}); }, Math.max(1000, refreshAt - Date.now()));
 }
 function accept(data:any){user=data.user;accessToken=data.session.accessToken;ready=true;publish();refreshAt=Date.now()+(data.session.expiresIn-60)*1000;scheduleRefresh();}
+let sessionRevision = 0;
+
+function clearSession() {
+ sessionRevision++;
+ clearTimeout(timer);
+ user = null;
+ accessToken = '';
+ ready = true;
+ publish();
+}
+
+export function listenForLogout() {
+ return onLogoutElsewhere(id => {
+  if (!user || id === undefined || id === user.id) clearSession();
+ });
+}
+
 export function refresh():Promise<void>{
  if(signingOut)return Promise.resolve();
- if(!refreshPromise) refreshPromise=request('refresh').then(accept).catch(error=>{ready=true;if(error.status===401 || error.status===403){user=null;accessToken='';publish();}else publish('Chưa thể khôi phục phiên. Kiểm tra kết nối rồi thử lại.');throw error;}).finally(()=>{refreshPromise=null;});
+ if (refreshPromise) return refreshPromise;
+ const revision = sessionRevision;
+ const owner = user?.id;
+ refreshPromise = request('refresh').then(data => {
+  if (revision !== sessionRevision || (owner && owner !== data.user.id)) {
+   throw Object.assign(new Error('Phiên đăng nhập đã thay đổi.'), { status: 401, code: 'SESSION_CHANGED' });
+  }
+  accept(data);
+ }).catch(error => {
+  if (revision === sessionRevision) {
+   ready = true;
+   if (error.status === 401 || error.status === 403) clearSession();
+   else publish('Chưa thể khôi phục phiên. Kiểm tra kết nối rồi thử lại.');
+  }
+  throw error;
+ }).finally(() => { refreshPromise = null; });
  return refreshPromise;
 }
 export async function login(email:string,password:string){
@@ -112,7 +144,7 @@ export async function logout(){
   try{localStorage.setItem(logoutFlagKey,JSON.stringify({userId:uid,at:Date.now()}));}catch{}
   cleared=clearAttemptLocalData(uid).catch(()=>{});
   await request('logout');
-  user=null;accessToken='';ready=true;publish();navigate('Login');
+  clearSession();navigate('Login');
  }finally{await cleared;signingOut=false;}
 }
 export function navigate(page:string){history.pushState(null,'','#'+page);window.dispatchEvent(new PopStateEvent('popstate'));}
@@ -132,10 +164,7 @@ export function recheckAuthProfile(): Promise<void> {
   const payload = await response.json();
   if (token !== accessToken || !user || signingOut) return;
   if (payload.code === 'ACCOUNT_UNAVAILABLE' || payload.code === 'PROFILE_NOT_FOUND') {
-   clearTimeout(timer);
-   user = null;
-   accessToken = '';
-   publish();
+   clearSession();
   } else if (response.ok && payload.user?.id === user.id &&
       (payload.user.role !== user.role || payload.user.must_change_password !== user.must_change_password)) {
    user = payload.user;
@@ -163,9 +192,7 @@ export async function changePassword(currentPassword: string, newPassword: strin
   if (!accessToken) throw new Error('Vui lòng đăng nhập lại.');
   const { message } = await request('me/password', { currentPassword, newPassword, code }, accessToken);
   passwordChangeNotice = message;
-  user = null;
-  accessToken = '';
-  publish();
+  clearSession();
   navigate('Login');
  } finally {
   signingOut = false;
@@ -191,6 +218,6 @@ export async function finishAuthenticatorSetup(factorId: string, code: string) {
   scheduleRefresh();
  }
 }
-export async function resetPassword(tokenHash:string,password:string,code?:string){signingOut=true;clearTimeout(timer);try{await refreshPromise?.catch(()=>{});const result=await request('reset-password',{tokenHash,password,code});user=null;accessToken='';publish();return result;}finally{signingOut=false;scheduleRefresh();}}
+export async function resetPassword(tokenHash:string,password:string,code?:string){signingOut=true;clearTimeout(timer);try{await refreshPromise?.catch(()=>{});const result=await request('reset-password',{tokenHash,password,code});clearSession();return result;}finally{signingOut=false;scheduleRefresh();}}
 
 export async function loginWithGoogle(){const data=await request('google');if(!data.url)throw new Error('Không thể bắt đầu đăng nhập Google.');rememberGoogleSupport();window.location.assign(data.url);}

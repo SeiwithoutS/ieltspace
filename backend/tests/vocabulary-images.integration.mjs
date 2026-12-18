@@ -23,6 +23,7 @@ test('Vocabulary assets persist independently of published revisions', { skip: !
   const { Prisma } = await import('@prisma/client');
   const { app } = await import('../dist/app.js');
   const { prisma } = await import('../dist/lib/prisma.js');
+  const { previewVocabularyImages } = await import('../dist/modules/vocabulary/image-assets.js');
   const { startVocabularyImageCleanupWorker } = await import('../dist/jobs/vocabulary-image-cleanup.js');
   const db = new PGlite();
   await db.exec('CREATE ROLE anon; CREATE ROLE authenticated; CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY);');
@@ -144,6 +145,7 @@ test('Vocabulary assets persist independently of published revisions', { skip: !
   assert.equal((await readImage(pix.image)).status, 404);
   assert.equal((await readImage(nextCover)).status, 404);
   await db.exec("UPDATE public.vocabulary_image_assets SET created_at=now()-interval '2 days'");
+  assert.deepEqual(await previewVocabularyImages(prisma), { candidates: 1 });
   assert.deepEqual((await request(media + '/cleanup', admin, 'POST')).result, { removed: 1, pending: 0 });
   assert.equal(objects.size, 4, 'Cleanup protects both the published and draft images and covers');
   assert.equal((await publication('publish', 4)).status, 200);

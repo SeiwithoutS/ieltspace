@@ -1,4 +1,4 @@
-import { getAccessToken, recheckAuthProfile, refresh } from '../auth/auth';
+import { getAccessToken, getAuthUser, isSigningOut, recheckAuthProfile, refresh } from '../auth/auth';
 
 export class ApiError extends Error {
   status: number;
@@ -21,7 +21,7 @@ function isTokenExpiringSoon(token: string): boolean {
   try {
     const parts = token.split('.');
     if (parts.length !== 3) return false;
-    const payload = JSON.parse(atob(parts[1]));
+    const payload = JSON.parse(atob(parts[1].replace(/-/g, '+').replace(/_/g, '/')));
     if (!payload.exp) return false;
     // Làm mới nếu còn dưới 60 giây hoặc đã hết hạn
     return payload.exp * 1000 - Date.now() < 60_000;
@@ -55,14 +55,17 @@ export async function apiFetch<T = any>(
   const authenticated = options.auth !== false;
   const headers: Record<string, string> = { ...options.headers };
 
+  const owner = authenticated ? getAuthUser()?.id : undefined;
+  const sameSession = () => !!owner && owner === getAuthUser()?.id && !isSigningOut();
   let token = authenticated ? getAccessToken() : '';
   if (token && isTokenExpiringSoon(token) && !retried) {
     try {
       await refresh();
-      token = getAccessToken();
-    } catch {
-      // Tiếp tục với token hiện tại nếu refresh gặp lỗi tạm thời
+    } catch (error) {
+      if (!sameSession()) throw error;
     }
+    if (!sameSession()) throw new ApiError(401, 'SESSION_CHANGED', 'Phiên đăng nhập đã thay đổi.');
+    token = getAccessToken();
   }
 
   if (token) {
@@ -91,12 +94,10 @@ export async function apiFetch<T = any>(
     throw new ApiError(0, 'NETWORK_ERROR', 'Không thể kết nối. Vui lòng thử lại.');
   }
 
-  if (authenticated && res.status === 401 && !retried) {
-    try {
-      await refresh();
-      return await apiFetch<T>(path, options, true);
-    } catch {
-      // If refresh failed, let 401 proceed
+  if (res.status === 401 && !retried && sameSession()) {
+    const renewed = token !== getAccessToken() || await refresh().then(() => true, () => false);
+    if (renewed && sameSession() && getAccessToken()) {
+      return apiFetch<T>(path, options, true);
     }
   }
 

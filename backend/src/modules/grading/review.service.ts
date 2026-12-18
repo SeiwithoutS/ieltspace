@@ -139,13 +139,20 @@ async function loadRubric(db: Tx, attempt: Attempt, sections: Section[], selecte
 }
 
 export function createReviewService(db: typeof prisma = prisma, storage: RecordingStorage = supabaseRecordingStorage, clock?: () => Date) {
+  const statusAtRead = (attempt: Attempt) =>
+    effectiveContentStatus(attempt.contentStatus, attempt.expiresAt, clock?.() ?? new Date());
+
   async function view(tx: Tx, attempt: Attempt, review: Review | null, editable: boolean) {
     const sections = await loadSections(tx, attempt);
     const content = await loadContent(tx, attempt, clock?.() ?? new Date());
     const selected = gradeSections(attempt, sections, content, review);
     const rubric = (review || editable) ? await loadRubric(tx, attempt, sections, selected, review) : null;
     const { versionRuleId, attemptRuleId, selectedScope, sectionId, examSkillId, canEdit, ratingPublished, mode, ...summary } = attempt;
-    return { ...summary, editable, rubric, review, contentStatus: content.status,
+    const contentStatus = statusAtRead(attempt);
+    if (contentStatus !== content.status) {
+      return { ...summary, editable, rubric, review, contentStatus, sections: selected, texts: [], recordings: [] };
+    }
+    return { ...summary, editable, rubric, review, contentStatus,
       sections: selected, texts: content.texts.filter(text => selected.some(section => section.id === text.sectionId))
         .map(text => ({ ...text, wordCount: countWords(text.text) })),
       recordings: content.recordings.filter(recording => selected.some(section => section.id === recording.sectionId)) };
@@ -160,12 +167,13 @@ export function createReviewService(db: typeof prisma = prisma, storage: Recordi
         const base = await view(tx, attempt, await savedReview(tx, requestId, !editable), editable);
         // Sau hạn lưu, kết quả AI (nhận xét) không còn hiển thị, giống nội dung bài.
         if (base.contentStatus !== 'AVAILABLE' && base.contentStatus !== 'HELD') return { ...base, aiFeedback: null };
-        if (attempt.skill === 'WRITING') {
-          return { ...base, aiFeedback: await readWritingFeedbackForTeacher(tx, attempt.attemptId, attempt.examSkillId) };
-        }
-        if (!base.recordings.length) return { ...base, aiFeedback: null };
-        const feedback = await readSpeakingFeedbackForTeacher(tx, attempt.attemptId, attempt.examSkillId,
-          base.sections.map(section => section.number), new Set(base.recordings.map(recording => recording.id)));
+        const feedback = attempt.skill === 'WRITING'
+          ? { aiFeedback: await readWritingFeedbackForTeacher(tx, attempt.attemptId, attempt.examSkillId) }
+          : base.recordings.length ? await readSpeakingFeedbackForTeacher(tx, attempt.attemptId, attempt.examSkillId,
+            base.sections.map(section => section.number), new Set(base.recordings.map(recording => recording.id)))
+          : { aiFeedback: null };
+        const contentStatus = statusAtRead(attempt);
+        if (contentStatus !== base.contentStatus) return { ...base, contentStatus, texts: [], recordings: [], aiFeedback: null };
         return { ...base, ...feedback };
       });
     },
@@ -195,10 +203,13 @@ export function createReviewService(db: typeof prisma = prisma, storage: Recordi
           AND e.exam_skill_id=${attempt.examSkillId}::uuid AND s.recording_status='UPLOADED' AND NULLIF(s.audio_path,'') IS NOT NULL`;
       const scoped = readWsSections(attempt.selectedScope);
       if (!row || (scoped && !scoped.includes(row.number)) || (!scoped && attempt.sectionId && row.sectionId !== attempt.sectionId)) throw missing();
+      const signedAt = clock?.() ?? new Date();
       const ttl = status !== 'HELD' && attempt.expiresAt
-        ? Math.min(DOWNLOAD_URL_TTL_SECONDS, Math.floor((+attempt.expiresAt - +now) / 1000)) : DOWNLOAD_URL_TTL_SECONDS;
+        ? Math.min(DOWNLOAD_URL_TTL_SECONDS, Math.floor((+attempt.expiresAt - +signedAt) / 1000)) : DOWNLOAD_URL_TTL_SECONDS;
       if (ttl <= 0) throw expired();
-      return { url: await storage.createDownloadUrl(row.path, ttl) };
+      const url = await storage.createDownloadUrl(row.path, ttl);
+      if (status !== 'HELD' && attempt.expiresAt && attempt.expiresAt <= (clock?.() ?? new Date())) throw expired();
+      return { url };
     },
 
     save(teacherId: string, requestId: string, input: ReviewInput, publish: boolean) {

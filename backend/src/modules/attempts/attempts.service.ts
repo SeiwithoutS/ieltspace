@@ -356,6 +356,7 @@ export function createAttemptsService({ repo, storage, clock = () => new Date(),
         : DOWNLOAD_URL_TTL_SECONDS;
       if (ttl < 1) throw contentExpired();
       const url = await storage.createDownloadUrl(rec.audioPath, ttl);
+      if (contentGone(contentStatus(a, clock()))) throw contentExpired();
       return { url, expiresAt: new Date(signedAt + ttl * 1000).toISOString() };
     },
 
@@ -418,6 +419,7 @@ export function createAttemptsService({ repo, storage, clock = () => new Date(),
       // BR-CONTENT-002: hết hạn thì chặn đọc ngay cả khi job chưa xóa. Mở không đổi hạn.
       if (contentGone(contentStatus(a, now))) throw contentExpired();
       const row = await repo.getWritingText(a.id, taskKey);
+      if (contentGone(contentStatus(a, clock()))) throw contentExpired();
       // Chưa có hàng nghĩa là Người học chưa gõ gì cho Task này: trả văn bản rỗng để client khôi phục bài dở.
       if (!row) return { taskKey, text: '', wordCount: 0, updatedAt: null };
       return { taskKey, text: row.text, wordCount: countWords(row.text), updatedAt: row.updatedAt.toISOString() };

@@ -6,6 +6,7 @@ const origin = 'https://web.example.org';
 const callback = 'https://api.example.net/api/auth/google/callback';
 Object.assign(process.env, {
   NODE_ENV: 'production',
+  RENDER: 'true',
   COOKIE_SAME_SITE: 'none',
   FRONTEND_ORIGIN: origin,
   AUTH_GOOGLE_CALLBACK_URL: callback,
@@ -16,6 +17,22 @@ Object.assign(process.env, {
 });
 
 const { app } = await import('../dist/app.js');
+
+test('Render limits login by the nearest forwarded client, ignoring earlier addresses', async t => {
+  const server = app.listen(0, '127.0.0.1');
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  await once(server, 'listening');
+  const login = `http://127.0.0.1:${server.address().port}/api/auth/login`;
+  async function remaining(chain) {
+    const response = await fetch(login, { method: 'POST',
+      headers: { Origin: origin, 'X-Forwarded-For': chain, 'Content-Type': 'application/json' }, body: '{}' });
+    assert.equal(response.status, 400);
+    return response.headers.get('ratelimit')?.match(/remaining=(\d+)/)?.[1];
+  }
+  assert.equal(await remaining('192.0.2.9, 198.51.100.1'), '19');
+  assert.equal(await remaining('192.0.2.8, 198.51.100.1'), '18');
+  assert.equal(await remaining('198.51.100.2'), '19');
+});
 
 test('Google OAuth across sites sets and clears a secure PKCE cookie', async t => {
   const server = app.listen(0, '127.0.0.1');

@@ -61,14 +61,16 @@ export function createAiFeedbackQueue({ db = prisma, sampleIds, process, clock =
   async function expire() {
     const now = clock();
     return db.$executeRaw`WITH expired AS (
-      SELECT j.id FROM ${source} JOIN public.ai_feedback_jobs j ON s.id=j.skill_attempt_id
-      WHERE j.status<>'EXPIRED' AND (u.status='DELETED' OR s.status='ABANDONED' OR s.content_status='DELETED'
+      SELECT j.id, u.status<>'DELETED' AND s.status='COMPLETED' AS keep_feedback
+      FROM ${source} JOIN public.ai_feedback_jobs j ON s.id=j.skill_attempt_id
+      WHERE (j.status<>'EXPIRED' OR (u.status='DELETED' AND j.retained_band ? 'feedback'))
+        AND (u.status='DELETED' OR s.status='ABANDONED' OR s.content_status='DELETED'
         OR (${cleanupExpired} AND s.status='COMPLETED'
           AND (s.content_status='EXPIRED' OR (s.content_status='AVAILABLE' AND s.content_expires_at<=${now}::timestamptz))
           AND NOT EXISTS (SELECT 1 FROM public.grading_requests g WHERE g.skill_attempt_id=s.id
             AND g.status IN ('WAITING_ASSIGNMENT','ASSIGNED'))))
       ORDER BY j.id LIMIT ${maxCleanup} FOR UPDATE OF s,j SKIP LOCKED
-    ) UPDATE public.ai_feedback_jobs j SET ${expireFeedbackFields(now)} FROM expired WHERE j.id=expired.id`;
+    ) UPDATE public.ai_feedback_jobs j SET ${expireFeedbackFields(now, Prisma.sql`expired.keep_feedback`)} FROM expired WHERE j.id=expired.id`;
   }
 
   async function claim() {

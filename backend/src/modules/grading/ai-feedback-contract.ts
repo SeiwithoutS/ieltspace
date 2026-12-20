@@ -79,6 +79,9 @@ const retainedScores = z.object({
     criteria: z.array(aiFeedbackCriterionSchema.pick({ code: true, score: true })).max(4),
   }).strict()).max(3),
 }).strict();
+export const retainedFeedbackSchema = result.pick({ overallBand: true, groups: true, summary: true, nextSteps: true })
+  .refine(value => value.groups.length > 0 && value.groups.every(group =>
+    group.criteria.every(item => item.evidence.every(entry => entry.kind !== 'AUDIO_RANGE'))));
 const activeJob = job.extend({ previousTranscript: z.object({ result, transcripts }).strict().optional() });
 
 export const aiFeedbackResponseSchema = z.discriminatedUnion('status', [
@@ -88,7 +91,7 @@ export const aiFeedbackResponseSchema = z.discriminatedUnion('status', [
   activeJob.extend({ status: z.literal('RETRY_SCHEDULED'), reason: z.enum(['QUOTA_LIMIT', 'TEMPORARY_UNAVAILABLE']), retryAt: time, transcripts }).strict(),
   activeJob.extend({ status: z.literal('FAILED'), reason: z.enum(['TEMPORARY_UNAVAILABLE', 'INPUT_UNAVAILABLE', 'INVALID_PROVIDER_RESPONSE',
     'BUDGET_EXHAUSTED', 'PROVIDER_UNAVAILABLE', 'QUOTA_LIMIT']), retryable: z.boolean(), transcripts }).strict(),
-  job.extend({ status: z.literal('EXPIRED'), retainedScores: retainedScores.optional() }).strict(),
+  job.extend({ status: z.literal('EXPIRED'), retainedScores: retainedScores.optional(), retainedFeedback: retainedFeedbackSchema.optional() }).strict(),
   job.extend({ status: z.literal('COMPLETED'), result: result.nullable(), transcripts }).strict(),
   activeJob.extend({ status: z.literal('INSUFFICIENT_EVIDENCE'), result: result.nullable(), transcripts }).strict(),
 ]).superRefine((response, ctx) => {

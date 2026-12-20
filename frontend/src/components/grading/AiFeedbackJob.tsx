@@ -25,7 +25,7 @@ function jobDescription(job: Job, hasContent: boolean, exhausted: boolean) {
     case 'FAILED': return job.retryable
       ? `${job.reason === 'BUDGET_EXHAUSTED' ? 'Lần chấm trước bị chặn bởi giới hạn cũ.' : failureReasons[job.reason]} Chấm lại không trừ thêm lượt.`
       : failureReasons[job.reason];
-    case 'EXPIRED': return 'Nội dung đã hết hạn lưu. Nhận xét và dẫn chứng không còn hiển thị.';
+    case 'EXPIRED': return 'Nội dung gốc đã hết hạn lưu.';
     case 'INSUFFICIENT_EVIDENCE': return job.result ? 'Có nhận xét cho phần đủ dẫn chứng.' : 'Bài chưa có đủ dữ liệu để đưa ra nhận xét.';
     case 'COMPLETED': return 'Kết quả đã lưu trên máy chủ.';
   }
@@ -86,7 +86,8 @@ function EvidenceItem({ evidence, playback, play }: {
 export function JobResult({ result, mode, attempt, showBand = true }: { result: Result; mode: Mode; attempt: string; showBand?: boolean }) {
   const writing = mode === 'WRITING_TEXT';
   // Job transcript có chỉ báo `speaking` là chấm gộp (cả bản ghi âm); không có thì chỉ chấm bản chép lời.
-  const transcriptOnly = mode === 'SPEAKING_TRANSCRIPT' && !result.speaking;
+  const transcriptOnly = mode === 'SPEAKING_TRANSCRIPT' && !result.speaking &&
+    !result.groups.some(group => group.criteria.some(item => item.code === 'PRONUNCIATION' && item.score !== null));
   const part = writing ? 'Task' : 'Part';
   const [selected, setSelected] = useState(() => new URLSearchParams(location.hash.split('?')[1]).get('aiTask'));
   const current = result.groups.find(group => group.sectionNumber?.toString() === selected) ?? result.groups[0];
@@ -221,18 +222,18 @@ export default function AiFeedbackBody({ attempt, feedback, writing, hasContent,
 }) {
   const { main, restoration, archiveRows, legacyAudio, legacyAzure } = feedback;
   const { job, reading, sending, readError, sendError, restoreError, canRestore, retryFailedAt, exhausted } = main;
-  const result = job && 'result' in job ? job.result : null;
+  const result = job?.status === 'EXPIRED' ? job.retainedFeedback : job && 'result' in job ? job.result : null;
   const scope = !job ? '' : job.scope.kind === 'FULL_SKILL' ? 'Toàn bài'
     : job.scope.sections.map(section => `${writing ? 'Task' : 'Part'} ${section}`).join(' · ');
   const showRefresh = !!(readError || sendError || restoreError || (job && (pollDelay(job) !== undefined || (job.status === 'FAILED' && !retryFailedAt))) ||
     (restoration && pollDelay(restoration) !== undefined));
   const error = readError || sendError || restoreError;
-  const legacyResult = (legacyAudio && 'result' in legacyAudio ? legacyAudio.result : null);
+  const legacyResult = legacyAudio?.status === 'EXPIRED' ? legacyAudio.retainedFeedback : (legacyAudio && 'result' in legacyAudio ? legacyAudio.result : null);
   const legacyBefore = legacyAudio && 'previousTranscript' in legacyAudio ? legacyAudio.previousTranscript : undefined;
   const legacyAzureResult = legacyAzure && 'result' in legacyAzure ? legacyAzure.result : null;
 
   return <div className="grid min-w-0 gap-3">
-    <section className={`${panel} grid gap-3`} aria-label="Trạng thái chấm AI">
+    {(hasContent || result || !legacyResult) && <section className={`${panel} grid gap-3`} aria-label="Trạng thái chấm AI">
       <div role="status">
         <h2 className="m-0 text-base font-semibold">{job ? `${scope} · ${restoration && job.status === 'NOT_REQUESTED' ? 'Đã có kết quả trước đây' : statuses[job.status]}`
           : reading ? 'Đang đọc trạng thái…' : 'Chưa mở được kết quả AI'}</h2>
@@ -253,7 +254,7 @@ export default function AiFeedbackBody({ attempt, feedback, writing, hasContent,
         </Button>}
       </div>}
       {error && <p role="alert" className="m-0 text-sm text-[var(--ui-danger)]">{error}</p>}
-    </section>
+    </section>}
     {job && result && <JobResult key={job.jobId} result={result} mode={job.mode} attempt={attempt} showBand={showBand} />}
     {(legacyResult || legacyBefore || legacyAzureResult) && <details className={panel}>
       <summary className="cursor-pointer text-sm font-semibold">Kết quả chấm AI trước đây</summary>

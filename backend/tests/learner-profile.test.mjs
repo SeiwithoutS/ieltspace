@@ -11,13 +11,12 @@ Object.assign(process.env, {
   SUPABASE_URL: 'https://profile-test.example', SUPABASE_PUBLISHABLE_KEY: 'test-key',
   SUPABASE_SERVICE_ROLE_KEY: 'test-service', STORAGE_BUCKET_AVATARS: 'avatars',
   R2_ENDPOINT: `https://${r2Host}`, R2_ACCESS_KEY_ID: 'test-access', R2_SECRET_ACCESS_KEY: 'test-secret',
-  R2_AVATAR_BUCKET: 'avatars-test', R2_RECORDINGS_BUCKET: 'recordings-test',
+  R2_AVATAR_BUCKET: 'avatars-test',
   DATABASE_URL: 'postgresql://test:test@localhost:5432/test',
 });
 
 const { app } = await import('../dist/app.js');
 const { prisma } = await import('../dist/lib/prisma.js');
-const { recordingsBucket } = await import('../dist/integrations/storage/r2-storage.js');
 
 function requestApp(path, method, headers, body) {
   return new Promise((resolve, reject) => {
@@ -107,11 +106,10 @@ async function verifyProfile(t, role) {
     if (url.hostname === r2Host) {
       assert.ok(target instanceof Request);
       assert.match(target.headers.get('authorization'), /AWS4-HMAC-SHA256/);
-      assert.match(url.pathname, /^\/(avatars|recordings)-test\//);
-      const recording = url.pathname.startsWith('/recordings-test/');
-      const key = recording ? url.pathname : url.pathname.slice('/avatars-test/'.length);
+      assert.ok(url.pathname.startsWith('/avatars-test/'));
+      const key = url.pathname.slice('/avatars-test/'.length);
       if (target.method === 'PUT') {
-        assert.equal(target.headers.get('content-type'), recording ? 'audio/wav' : 'image/png');
+        assert.equal(target.headers.get('content-type'), 'image/png');
         assert.ok((await target.arrayBuffer()).byteLength > 4);
         if (rejectR2Write) return new Response(null, { status: 503 });
         objects.add(key);
@@ -231,12 +229,4 @@ async function verifyProfile(t, role) {
   assert.deepEqual(await (await request('/password-options')).json(), { google: true, canSendSetupEmail: true, authenticator: false });
   assert.equal((await request('/password/setup', 'POST')).status, 202);
   assert.equal(recoveryEmail, owner.email);
-  const key = 'practice/mock.wav';
-  await recordingsBucket.put(key, Buffer.from('synthetic recording'), 'audio/wav');
-  const signedRecording = new URL(await recordingsBucket.signedReadUrl(key, 25));
-  assert.equal(signedRecording.pathname, `/recordings-test/${key}`);
-  assert.equal(signedRecording.searchParams.get('X-Amz-Expires'), '25');
-  await assert.rejects(recordingsBucket.signedReadUrl(key, 0), RangeError);
-  await recordingsBucket.remove(key);
-  assert.equal(objects.size, 0);
 }

@@ -903,6 +903,14 @@ test('Admin account history, staff creation, MFA, deletion and protection agains
   assert.deepEqual(removedRecordings, []);
   assert.deepEqual((await db.query('select recordings from public.account_deletion_jobs where user_id=$1', [profile.id])).rows[0].recordings, [recording]);
   rejectRecordingDeletion = false;
+  // An invalid path must stay pending without deleting another learner's audio.
+  for (const invalid of [`speaking/${activeAdmin.id}/${submissionId}/answer.webm`, 'practice/old.wav']) {
+    await db.query('UPDATE public.account_deletion_jobs SET recordings=ARRAY[$2::text] WHERE user_id=$1', [profile.id, invalid]);
+    assert.equal((await cleanup()).body.cleanup, 'PENDING');
+    assert.deepEqual(removedRecordings, []);
+    assert.deepEqual(unexpectedProviderRequests, []);
+  }
+  await db.query('UPDATE public.account_deletion_jobs SET recordings=ARRAY[$2::text] WHERE user_id=$1', [profile.id, recording]);
   assert.equal((await cleanup()).body.cleanup, 'PENDING');
   assert.deepEqual(removedRecordings, [recording]);
   rejectAuthDeletion = false;

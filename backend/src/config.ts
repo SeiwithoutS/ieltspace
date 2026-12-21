@@ -37,7 +37,6 @@ const envSchema = z.object({
   R2_ACCESS_KEY_ID: optionalStorageSetting,
   R2_SECRET_ACCESS_KEY: optionalStorageSetting,
   R2_AVATAR_BUCKET: bucketName.default('ieltspace-avatars-dev'),
-  R2_RECORDINGS_BUCKET: bucketName.default('ieltspace-recordings-dev'),
   R2_VOCABULARY_BUCKET: z.preprocess(value => value === '' ? undefined : value, bucketName.optional()),
 
   DATABASE_URL: z.string().url(),
@@ -69,11 +68,7 @@ const envSchema = z.object({
   if (config.R2_ENDPOINT && !/^https:\/\/[a-f0-9]{32}(?:\.(?:eu|fedramp))?\.r2\.cloudflarestorage\.com\/?$/i.test(config.R2_ENDPOINT)) {
     ctx.addIssue({ code: 'custom', path: ['R2_ENDPOINT'], message: 'Use the HTTPS Cloudflare R2 account S3 endpoint.' });
   }
-  if (config.R2_AVATAR_BUCKET === config.R2_RECORDINGS_BUCKET) {
-    ctx.addIssue({ code: 'custom', path: ['R2_RECORDINGS_BUCKET'], message: 'Use separate buckets for avatars and recordings.' });
-  }
-  if (config.R2_VOCABULARY_BUCKET &&
-    [config.R2_AVATAR_BUCKET, config.R2_RECORDINGS_BUCKET].includes(config.R2_VOCABULARY_BUCKET)) {
+  if (config.R2_VOCABULARY_BUCKET === config.R2_AVATAR_BUCKET) {
     ctx.addIssue({ code: 'custom', path: ['R2_VOCABULARY_BUCKET'], message: 'Use a separate vocabulary images bucket.' });
   }
 });

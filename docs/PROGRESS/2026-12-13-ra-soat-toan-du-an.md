@@ -1,6 +1,8 @@
-# Báo cáo tổng hợp toàn dự án IELTSpace · cập nhật 19/12/2026
+# Báo cáo tổng hợp toàn dự án IELTSpace · cập nhật 20/12/2026
 
 ## Phạm vi và trạng thái
+
+**[Cập nhật 20/12](#luu-ai)** Sau 30 ngày, người học vẫn xem được điểm, nhận xét, gợi ý và dẫn chứng trích nguyên văn của AI. Nội dung gốc áp dụng hạn lưu cũ.
 
 [Đợt 8](#dot-8) và [đợt 9](#dot-9) dùng chung [hướng dẫn triển khai và quản lý lịch dọn](#trien-khai) ở cuối báo cáo.
 
@@ -11,6 +13,40 @@
 Rà soát nhánh `THuong` từ `3971e4c` theo bốn vai trò Khách, Người học, Giáo viên và Quản lý. Đã sửa FIX-01 đến FIX-10 trong hai đợt đầu, giữ bố cục giao diện và cách tính lượt. API bổ sung hai trường tùy chọn. Sau hai đợt, đã áp dụng migration 39 lên Supabase chính và kiểm tra lại dịch vụ phiên âm Listening qua hai lần khởi động lại. Đợt 3 đã kiểm thử bốn kỹ năng, chấm AI, chấm giáo viên và áp dụng migration 40 trên Supabase chính. Đợt 4 đã kiểm tra quản lý, tài khoản, phân quyền, nhập đề, hỗ trợ và thông báo trên dữ liệu thử. Đợt 5 đã bổ sung nhập tệp theo tên, thử xác thực và xóa tài khoản giả, tối ưu tiến độ và kiểm tra tiêu chí Speaking. Chưa triển khai ứng dụng.
 
 **Kết quả sau đợt 7** gồm bảy mục R6-01 đến R6-07 đã xử lý và thay đổi hạn lưu theo migration 41. Hạn lưu Writing và Speaking là 30 ngày. Đã gia hạn 11 bài trên Supabase chính. Frontend đạt 214/214 ca. Backend đạt 211/212 ca, bỏ qua một ca JWT thật. Ba lịch dọn dữ liệu vẫn tắt.
+
+<a id="luu-ai"></a>
+## Giữ kết quả AI khi hết hạn bài làm · 20/12/2026
+
+### Phạm vi và trạng thái
+
+Áp dụng cho chủ bài luyện Speaking và Writing. Đã sửa và thử trên máy với dữ liệu giả. Giữ nguyên bố cục, cách tính lượt và quyền giáo viên. Không triển khai, không thay đổi cấu hình Render, Supabase hay R2. Cả ba lịch dọn tiếp tục mặc định tắt.
+
+### Công việc đã thực hiện
+
+- Khi hết hạn 30 ngày, người học vẫn thấy điểm đã chấm, tóm tắt, nhận xét từng tiêu chí, nhận xét từng câu Speaking nếu có, lý do thiếu điểm, gợi ý cải thiện và dẫn chứng trích nguyên văn đúng câu hoặc Task. Phiếu giáo viên đã công bố vẫn được ưu tiên ở bảng điểm chính.
+- [API](../../backend/src/modules/grading/ai-feedback.service.ts) dùng cùng [quy tắc lọc](../../backend/src/modules/grading/ai-feedback-retention.ts) trước và sau khi dọn. Khi lịch tắt, quá hạn chỉ chặn truy cập nội dung gốc. Khi dọn, job lưu phần phản hồi trong `retained_band.feedback` và xóa dữ liệu nguồn. Dùng cột JSONB của migration 38, không cần thêm bảng hoặc chạy migration mới.
+- Dẫn chứng vẫn chứa những câu người học đã viết hoặc nói. Không cấp toàn bài Writing, toàn bộ transcript, tệp, liên kết tải hay đoạn âm thanh qua kết quả hết hạn. Bài chỉ phiên âm không có nhận xét mới. Không gửi lại AI, không trừ thêm lượt.
+- Quy tắc này thay phần xóa nhận xét và dẫn chứng trong FIX-01 và FIX-05. Bài đã dọn theo cơ chế chỉ lưu điểm vẫn xem được điểm, không thể khôi phục phần đã mất từ số điểm.
+
+### Kiểm tra và bằng chứng
+
+| Kiểm tra | Môi trường | Kết quả ghi nhận |
+|---|---|---|
+| Build backend và frontend | Node.js trên máy | Cả hai đạt |
+| [Dữ liệu W/S](../../backend/tests/ws-attempts.integration.mjs) và hồi quy backend | PGlite, dữ liệu giả, phản hồi AI giả | 202 đạt, 0 lỗi, 12 bỏ qua. Kiểm tra trước và sau dọn, chạy dọn lặp, quyền chủ bài, tài khoản bị xóa, bài thiếu điểm, bản cũ, toàn văn và mốc nghe không bị trả lại |
+| [Đọc và hiển thị kết quả](../../frontend/tests/ai-feedback-retention.test.mjs) và hồi quy frontend | React kết xuất HTML với API giả | 221/221 đạt. Hiển thị trích dẫn từng Task và câu Speaking, từ chối dẫn chứng sai phạm vi, đọc được dữ liệu cũ chỉ còn điểm |
+
+### Phần còn mở
+
+- 11 ca ngoài luồng này yêu cầu cơ sở dữ liệu PostgreSQL thử riêng, 1 ca yêu cầu tài khoản thử Supabase. Chưa kiểm tra bản triển khai hoặc phiên trình duyệt thật.
+
+### Bước tiếp theo
+
+1. Khi phát hành, cập nhật cả frontend và backend. Có thể kiểm tra lại bằng bài thử đã hết hạn mà không bật lịch dọn.
+
+### Tài liệu và cách tái hiện
+
+Xem [BR-CONTENT-002](../BUSINESS_RULES.md), [hợp đồng phản hồi](../intent/hop-dong-phan-hoi-ai-ws-v1.md) và [trang kết quả](../../frontend/src/pages/results/ResultWS.tsx). Chạy `npm run build` trong từng dự án. Với backend, đặt `SAMPLE_TEST_PGLITE_MODULE` tới mô-đun PGlite, tắt gọi nhà cung cấp thật rồi chạy `node --test tests/ws-attempts.integration.mjs`. Từ frontend, chạy `node --import ../backend/node_modules/tsx/dist/loader.mjs --test tests/ai-feedback-retention.test.mjs`.
 
 [Bản Word dùng cho đồ án](../BAO_CAO_DO_AN_IELTSpace.docx) tóm tắt kiến trúc, nghiệp vụ và kết quả cuối. Các bảng theo đợt bên dưới giữ số liệu tại thời điểm kiểm tra. Xem thêm [luồng Speaking từ bản chép lời](#speaking-từ-bản-chép-lời).
 
@@ -25,7 +61,7 @@ Rà soát nhánh `THuong` từ `3971e4c` theo bốn vai trò Khách, Người h�
 
 | Mã | Thay đổi | Kết quả xác nhận |
 |---|---|---|
-| FIX-01 · P1-01 | [Dịch vụ](../../backend/src/modules/grading/ai-feedback.service.ts#L26) và [worker](../../backend/src/modules/grading/ai-feedback-queue.ts#L68) dùng chung quy tắc lưu số điểm khi hết hạn. Chọn kết quả có điểm, kể cả khi chỉ đủ một phần bằng chứng, hoặc kết quả bản chép lời cũ nếu cần | Speaking giữ 7 và 6, Writing một Task giữ band 7 và các điểm tiêu chí, Writing đủ hai Task giữ band 6,5. Bài thiếu ảnh giữ đúng các điểm có căn cứ. Chạy lại không thay đổi số điểm và lượt. Bài chỉ phiên âm không sinh điểm. Đã xóa transcript, nhận xét và dẫn chứng khỏi job |
+| FIX-01 · P1-01 | [Dịch vụ](../../backend/src/modules/grading/ai-feedback.service.ts#L26) và [worker](../../backend/src/modules/grading/ai-feedback-queue.ts#L68) dùng chung quy tắc lưu số điểm khi hết hạn. Chọn kết quả có điểm, kể cả khi chỉ đủ một phần bằng chứng, hoặc kết quả bản chép lời cũ nếu cần | Speaking giữ 7 và 6, Writing một Task giữ band 7 và các điểm tiêu chí, Writing đủ hai Task giữ band 6,5. Bài thiếu ảnh giữ đúng các điểm có căn cứ. Chạy lại không thay đổi số điểm và lượt. Bài chỉ phiên âm không sinh điểm. Quy tắc xóa nhận xét và dẫn chứng của đợt này đã được thay thế [ngày 20/12](#luu-ai) |
 | FIX-02 · P1-02 | [Xóa Test](../../backend/src/modules/exams/exam-tests.service.ts#L174) lấy khóa bộ đề trước khi truy vấn điều kiện xóa | [Ca hai kết nối](../../backend/tests/exams-services.test.mjs#L215) thất bại trên mã cũ. Sau sửa, xóa chờ giao dịch công khai rồi trả 409 EXAM_NOT_DELETABLE. Kỹ năng còn ở trạng thái công khai, không có nhật ký xóa. Test có lượt làm bị chặn, Test trống vẫn xóa được |
 | FIX-03 · P1-03 | [Bộ test PostgreSQL](../../backend/tests/fixtures/test-database.mjs) kiểm tra URL thử trước khi nạp Prisma. Tạo và dọn tài khoản giả, bỏ phụ thuộc ID quản lý có sẵn. Áp dụng cho đề thi, nhập XLSX và kiểm thử ghi từ vựng | Thiếu URL thử, cả 9 ca ghi dữ liệu được bỏ qua dù đã có DATABASE_URL. 5 trường hợp URL thiếu, sai hoặc ngoài phạm vi bị chặn. Sau khi chạy và thử lại, DB thử còn 0 người dùng và 0 bộ đề |
 
@@ -34,7 +70,7 @@ Rà soát nhánh `THuong` từ `3971e4c` theo bốn vai trò Khách, Người h�
 | Mã | Phạm vi và thay đổi | Kiểm tra sau sửa |
 |---|---|---|
 | FIX-04 · P2-01 | [Xóa Test](../../backend/src/modules/exams/exam-tests.service.ts) đánh số liên tiếp trong giao dịch, chỉ đổi tên mặc định. Thêm mới và [nhập XLSX](../../backend/src/modules/exams/exam-import.service.ts) dùng số trống đầu tiên với bộ đề cũ. [Hộp nhập](../../frontend/src/components/exams/WsImportDialog.tsx) kiểm tra theo số thực tế | [Kiểm thử nhập](../../backend/tests/exam-import.integration.mjs) xóa Test 2 trong bốn Test, giữ ID, tên riêng và liên kết phiên bản. Phát hiện đích cũ, thử thêm, nhập vào khoảng trống, gửi lặp và hoàn tác. Không đánh số lại hàng loạt bộ đề thật |
-| FIX-05 · P2-02 | [API](../../backend/src/modules/grading/ai-feedback.service.ts) trả `retainedScores` cho chủ bài khi còn điểm. [Trang kết quả](../../frontend/src/pages/results/ResultWS.tsx) ưu tiên điểm giáo viên đã công bố. [Lịch sử và thống kê](../../backend/src/modules/learner/study-overview.ts) tách điểm bài lẻ khỏi trung bình toàn kỹ năng | Kiểm tra trước và sau dọn, dọn lặp, điểm Speaking cũ, Writing lẻ, thiếu bằng chứng và quyền đọc. F5 vẫn thấy điểm Task 2. Job hết hạn không trả bản chép lời, nhận xét hay dẫn chứng. Điểm từng bị xóa mà không có bản lưu không thể khôi phục |
+| FIX-05 · P2-02 | [API](../../backend/src/modules/grading/ai-feedback.service.ts) trả `retainedScores` cho chủ bài khi còn điểm. [Trang kết quả](../../frontend/src/pages/results/ResultWS.tsx) ưu tiên điểm giáo viên đã công bố. [Lịch sử và thống kê](../../backend/src/modules/learner/study-overview.ts) tách điểm bài lẻ khỏi trung bình toàn kỹ năng | Kiểm tra trước và sau dọn, dọn lặp, điểm Speaking cũ, Writing lẻ, thiếu bằng chứng và quyền đọc. F5 vẫn thấy điểm Task 2. Từ [ngày 20/12](#luu-ai), API giữ nhận xét và trích dẫn khi hết hạn. Điểm từng bị xóa mà không có bản lưu không thể khôi phục |
 | FIX-06 · P2-03 | [Thẻ mục tiêu](../../frontend/src/components/profile/GoalCards.tsx) và biểu đồ dùng chung dữ liệu tiến độ. [API](../../backend/src/modules/learner/study.routes.ts) dùng `editedField` để giữ giá trị mới nhất của thẻ kia khi ghi | Thử hai tab thay đổi lần lượt band và số phiên. Khi trở lại tab đầu, cả hai giá trị khớp. Gửi lặp không tạo thêm dòng lịch sử |
 | FIX-07 · P2-04 | [Tác vụ Listening](../../backend/src/modules/exams/transcription-store.ts) dùng PostgreSQL khi có [migration 39](../csdl/39_listening_transcription_jobs.sql). Cùng người tạo, kỹ năng, Section và tệp thì dùng lại tác vụ đang chạy hoặc đã xong trong một giờ. [Hộp phiên âm](../../frontend/src/components/exams/lr-editor/TranscribeModal.tsx) đọc lại trạng thái khi lỗi mạng | [Hai phiên dịch vụ](../../backend/tests/listening-transcription.integration.mjs) cùng DB thử đọc được kết quả. Gửi đồng thời chỉ gọi hàm phiên âm một lần, sai chủ nhận 403, hết hạn nhận 404. Mô phỏng tác vụ treo quá năm phút rồi thử lại. Đã thử thêm qua ba tiến trình backend riêng sau khi áp dụng migration. Dòng hết hạn được dọn ở lần bắt đầu phiên âm tiếp theo |
 | FIX-08 · P2-05 | [Lịch dọn dữ liệu](../../backend/src/jobs/content-cleanup.ts) chạy theo từng cờ. Một worker chờ lượt trước kết thúc, thử lại sau tối đa năm phút khi gặp lỗi, đợi lượt đang chạy khi dừng | [Kiểm thử giả lập](../../backend/tests/content-cleanup.test.mjs) khi tắt hết, bật riêng từng lịch và bật cả ba. Kiểm tra thử lại, giữ tệp còn được tham chiếu và không chạy chồng. Giữ tắt trên DB chính |
@@ -435,7 +471,7 @@ Rà soát theo quy chuẩn ghi nhận ba vấn đề và hai nhận xét cấu t
 
 Rà soát theo yêu cầu ghi nhận ba sai lệch nghiệp vụ và một nhóm tài liệu. Hai sai lệch P1 có thể làm mất điểm hoặc mất Test.
 
-- **P1.** Khi bài hết hạn, điểm AI thiếu band tổng bị xóa. BR-PROFILE-001 yêu cầu tách điểm khỏi nội dung. Cần chạy dọn hai lần, giữ số điểm và bỏ nhận xét cùng dẫn chứng.
+- **P1.** Khi bài hết hạn, điểm AI thiếu band tổng bị xóa. BR-PROFILE-001 yêu cầu tách điểm khỏi nội dung. Cần chạy dọn hai lần và kiểm tra điểm cùng phản hồi theo [quy tắc hiện hành](#luu-ai).
 - **P1.** [deleteTestInTx](../../backend/src/modules/exams/exam-tests.service.ts#L174) đọc thời điểm công khai và số lượt làm trước khi khóa bộ đề. Nếu phải chờ [giao dịch công khai](../../backend/src/modules/exams/exam-skills.service.ts#L338), lệnh xóa vẫn dùng dữ liệu cũ. Cần kiểm lại BR-EXAM-006 sau khi giữ khóa và thử đồng thời.
 - **P2.** [Thao tác xóa](../../backend/src/modules/exams/exam-tests.service.ts#L204) không đánh lại thứ tự. Khi còn Test 1 và 3, [hộp nhập](../../frontend/src/components/exams/WsImportDialog.tsx#L103) và [bộ kiểm tra](../../frontend/src/lib/exams/ws-import.ts#L290) chỉ nhận đến 3, trong khi [backend](../../backend/src/modules/exams/exam-import.service.ts#L151) chỉ cho tạo 4. Đánh số lại trong giao dịch theo BR-EXAM-006.
 - **Tài liệu.** Các ghi chú cũ về AI, trang Khách và nhập đề được cập nhật trong đợt 5 và đợt 6.

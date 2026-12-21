@@ -74,7 +74,7 @@ type SavedJob = Base & { jobId: string; updatedAt: string; transcripts?: Transcr
 export type Job =
   | (Base & { status: 'NOT_REQUESTED'; jobId: null })
   | (SavedJob & { status: 'QUEUED' | 'PROCESSING' })
-  | (SavedJob & { status: 'EXPIRED'; retainedScores?: { overallBand: number | null;
+  | (SavedJob & { status: 'EXPIRED'; retainedFeedback?: Pick<Result, 'overallBand' | 'groups' | 'summary' | 'nextSteps'>; retainedScores?: { overallBand: number | null;
       groups: { sectionNumber: number | null; band: number | null; criteria: Pick<Criterion, 'code' | 'score'>[] }[] } })
   | (SavedJob & { status: 'RETRY_SCHEDULED'; reason: 'QUOTA_LIMIT' | 'TEMPORARY_UNAVAILABLE'; retryAt: string })
   | (SavedJob & { status: 'FAILED'; reason: keyof typeof failureReasons; retryable: boolean })
@@ -102,9 +102,14 @@ function validEvidence(value: unknown, sections: number[], mode: Mode, combined 
     && Number.isSafeInteger(value.startMs) && Number.isSafeInteger(value.endMs) && value.startMs >= 0 && value.endMs > value.startMs;
 }
 
-function validResult(value: unknown, sections: number[], mode: Mode) {
+function validResult(value: unknown, sections: number[], mode: Mode, retained = false) {
   if (!object(value) || !band(value.overallBand) || typeof value.summary !== 'string' ||
       !Array.isArray(value.nextSteps) || !value.nextSteps.every(item => typeof item === 'string') || !Array.isArray(value.groups)) return false;
+  if (retained) {
+    if (mode === 'SPEAKING_AZURE' || mode === 'SPEAKING_RETRANSCRIPTION' ||
+        Object.keys(value).some(name => !['overallBand', 'groups', 'summary', 'nextSteps'].includes(name))) return false;
+    if (mode === 'SPEAKING_AUDIO' && value.groups[0]?.sectionNumber != null) mode = 'SPEAKING_TRANSCRIPT';
+  }
   if (mode === 'SPEAKING_AZURE') {
     const azure = value.azureAudio;
     const score = (number: unknown) => typeof number === 'number' && number >= 0 && number <= 100;
@@ -128,7 +133,7 @@ function validResult(value: unknown, sections: number[], mode: Mode) {
     group.criteria.length === 4 && group.criteria.every(item =>
       object(item) && key(item.code, criteria) && band(item.score) && (item.reason === null || key(item.reason, evidenceReasons)) &&
       typeof item.comment === 'string' && Array.isArray(item.evidence) &&
-      item.evidence.every(entry => validEvidence(entry, expected[index] === null ? sections : [sections[index]], mode, value.speaking !== undefined))));
+      item.evidence.every(entry => (!retained || entry?.kind !== 'AUDIO_RANGE') && validEvidence(entry, expected[index] === null ? sections : [sections[index]], mode, value.speaking !== undefined))));
 }
 
 function matchesJob(value: unknown, attempt: string): value is Job {
@@ -142,6 +147,7 @@ function matchesJob(value: unknown, attempt: string): value is Job {
   if (!isUuid(value.jobId) || !timestamp(value.updatedAt)) return false;
   if (value.status === 'EXPIRED') {
     if ('transcripts' in value || 'previousTranscript' in value || 'result' in value) return false;
+    if (value.retainedFeedback !== undefined && !validResult(value.retainedFeedback, sections, value.mode, true)) return false;
     const scores = value.retainedScores;
     return scores === undefined || (object(scores) && band(scores.overallBand) && Array.isArray(scores.groups)
       && scores.groups.every(group => object(group) && (group.sectionNumber === null || sections.includes(group.sectionNumber))

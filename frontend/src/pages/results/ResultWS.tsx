@@ -207,6 +207,9 @@ function ResultWSBody({
 				: null;
 
 	const jobStatus = main.job?.status;
+	const hasRetainedFeedback =
+		(main.job?.status === "EXPIRED" && main.job.retainedFeedback) ||
+		(feedback.legacyAudio?.status === "EXPIRED" && feedback.legacyAudio.retainedFeedback);
 	const aiRunning =
 		main.sending ||
 		jobStatus === "QUEUED" ||
@@ -448,7 +451,7 @@ function ResultWSBody({
 				</ResultPane>
 			)}
 
-			{aiAvailable && hasContent && (
+			{aiAvailable && (hasContent || hasRetainedFeedback) && (
 				<section
 					className="grid min-w-0 gap-3"
 					aria-labelledby="ai-feedback-heading"
@@ -464,7 +467,7 @@ function ResultWSBody({
 						feedback={feedback}
 						writing={writing}
 						hasContent={hasContent}
-						showBand={false}
+						showBand={!hasContent && !!review}
 						onTeacherGrading={canSendTeacher ? openTeacherGrading : undefined}
 					/>
 				</section>

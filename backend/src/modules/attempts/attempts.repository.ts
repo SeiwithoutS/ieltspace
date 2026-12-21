@@ -513,8 +513,9 @@ export function createAttemptsRepository(db: typeof prisma = prisma): AttemptsRe
 // Bản ghi của các lượt vừa claim: xóa nội dung chữ, chuyển DELETED, giữ audio_path (đến khi xóa file xong).
 async function markContentRows(tx: Pick<typeof prisma, '$queryRaw' | '$executeRaw'>, ids: string[], now: Date): Promise<ExpiredAttempt[]> {
   if (ids.length === 0) return [];
-  await tx.$executeRaw`UPDATE public.ai_feedback_jobs j SET ${expireFeedbackFields(now)}
-    WHERE j.skill_attempt_id=ANY(${ids}::uuid[]) AND j.status<>'EXPIRED'`;
+  await tx.$executeRaw`UPDATE public.ai_feedback_jobs j SET ${expireFeedbackFields(now, Prisma.sql`s.status='COMPLETED' AND u.status<>'DELETED'`)}
+    FROM public.skill_attempts s JOIN public.attempts a ON a.id=s.attempt_id JOIN public.users u ON u.id=a.user_id
+    WHERE s.id=j.skill_attempt_id AND j.skill_attempt_id=ANY(${ids}::uuid[]) AND j.status<>'EXPIRED'`;
   const rows = await tx.$queryRaw<Array<{ id: string; path: string | null }>>`
     UPDATE public.submission_contents SET text_content = NULL, recording_status = 'DELETED', updated_at = ${now}::timestamptz
     WHERE skill_attempt_id = ANY(${ids}::uuid[]) RETURNING skill_attempt_id AS id, audio_path AS path`;

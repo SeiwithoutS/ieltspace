@@ -55,5 +55,3 @@ export function r2Bucket(bucket: string) {
     },
   };
 }
-
-export const recordingsBucket = r2Bucket(env.R2_RECORDINGS_BUCKET);

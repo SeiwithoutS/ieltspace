@@ -6,7 +6,7 @@ import { lockAccountWrites } from '../../shared/account-write-lock.js';
 import { HttpError } from '../../utils/http.js';
 import { readWritingTexts, type WritingTextRecord } from '../attempts/attempts.repository.js';
 import { readWsSections } from '../attempts/attempts.schemas.js';
-import { aiFeedbackModeSchema, aiFeedbackResponseSchema, aiFeedbackResultSchema, speakingTranscriptsSchema,
+import { aiFeedbackModeSchema, aiFeedbackResponseSchema, aiFeedbackResultSchema, retainedFeedbackSchema, speakingTranscriptsSchema,
   isTranscriptScore, type AiFeedbackResponse, type SpeakingTranscripts } from './ai-feedback-contract.js';
 import { claimGradingCredit } from './grading-credits.js';
 import { assembleWritingTasks, type DownloadWritingImage, type WritingExamSection } from './writing-feedback-input.js';
@@ -194,11 +194,15 @@ export function createAiFeedbackService(db: typeof prisma = prisma, clock = () =
           if (job.examSkillId !== attempt.examSkillId) throw missing();
           if (available && job.status !== 'EXPIRED') return response(job);
           if (attempt.status !== 'COMPLETED') return response(job, { status: 'EXPIRED' });
-          // Trước và sau khi worker dọn, chủ bài chỉ nhận các trường điểm đã lọc.
-          const [row] = await tx.$queryRaw<{ scores: unknown }[]>`
-            SELECT (${retainedBandOnExpiry}) - 'at' AS scores FROM public.ai_feedback_jobs j
+          // Trước và sau khi worker dọn, chủ bài nhận cùng một bản kết quả đã lọc.
+          const [row] = await tx.$queryRaw<{ retained: Record<string, unknown> | null }[]>`
+            SELECT (${retainedBandOnExpiry}) - 'at' AS retained FROM public.ai_feedback_jobs j
             WHERE j.id=${job.id}::uuid AND j.skill_attempt_id=${attempt.id}::uuid`;
-          return response(job, { status: 'EXPIRED', ...(row?.scores ? { retainedScores: row.scores } : {}) });
+          if (!row?.retained) return response(job, { status: 'EXPIRED' });
+          const { feedback, ...scores } = row.retained;
+          const retained = retainedFeedbackSchema.safeParse(feedback);
+          return response(job, { status: 'EXPIRED', ...(scores.groups ? { retainedScores: scores } : {}),
+            ...(retained.success ? { retainedFeedback: retained.data } : {}) });
         }
         if (attempt.status !== 'COMPLETED') throw new HttpError(409, 'ATTEMPT_NOT_COMPLETED', 'Hãy hoàn thành và lưu bài trước khi gửi chấm AI.');
         if (!available) throw expired();

@@ -20,6 +20,8 @@ Sau migration 37, [38_ai_feedback_retained_band.sql](38_ai_feedback_retained_ban
 
 [41_ws_retention_30_days.sql](41_ws_retention_30_days.sql) đặt hạn lưu Writing và Speaking thành 30 ngày. Chạy sau migration 40 cùng bản backend dùng hạn 30 ngày. Chỉ gia hạn các bài đã hoàn thành còn hạn, kể cả bài tạm giữ có hạn gốc còn hiệu lực. Hạn gốc tính từ lúc hoàn thành, hạn sau công bố tính từ lúc giáo viên công bố. Chạy lại cùng dữ liệu cho cùng hạn.
 
+[42_speaking_recordings_size_limit.sql](42_speaking_recordings_size_limit.sql) đặt giới hạn 25 MiB cho bucket `speaking-recordings` vì link tải lên ký sẵn không tự giới hạn dung lượng. Đổi `id` nếu đã cấu hình `STORAGE_BUCKET_RECORDINGS` khác mặc định.
+
 Chạy [29_exam_import_receipts.sql](29_exam_import_receipts.sql) trước khi triển khai luồng nhập XLSX đề thi nguyên tử. Migration bổ sung `import_batches.exam_receipt` để lưu kết quả, xác định lần gửi lặp và hoàn tác đúng phiên nhập. Cần bảng `import_batches` đã có đích Test, kỹ năng và form.
 
 Phần mục tiêu và Flashcard dùng [14_learner_study_history.sql](14_learner_study_history.sql) sau khi bảng người học và từ vựng đã có. Tệp tăng dần này lưu metadata của phiên và thêm chỉ mục lịch sử.

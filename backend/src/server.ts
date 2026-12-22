@@ -7,6 +7,9 @@ import { runGradingDispatch } from './jobs/grading-dispatch.js';
 import { startCleanupWorker } from './jobs/cleanup-worker.js';
 import { startAiFeedbackWorker } from './jobs/ai-feedback-worker.js';
 import { createLrSessions } from './modules/attempts/lr-sessions.service.js';
+import { createAttemptsRepository } from './modules/attempts/attempts.repository.js';
+import { createAttemptsService } from './modules/attempts/attempts.service.js';
+import { supabaseRecordingStorage } from './integrations/storage/recording-storage.js';
 import { prisma } from './lib/prisma.js';
 let dispatching = false;
 let gradingDispatch: Promise<void> | undefined;
@@ -24,11 +27,14 @@ async function dispatch() {
 }
 let closing = false;
 let stopLrFinalization: ReturnType<typeof startCleanupWorker> | undefined;
+let stopWsFinalization: ReturnType<typeof startCleanupWorker> | undefined;
 let stopContentCleanup: ReturnType<typeof startContentCleanup> | undefined;
 let stopAiFeedback: ReturnType<typeof startAiFeedbackWorker>;
 const server = app.listen(env.port, () => {
   console.log(`Backend: http://localhost:${env.port}/api`);
   if (!closing) stopLrFinalization = startCleanupWorker(createLrSessions(prisma).finalizeExpired, 5_000, 'LR attempt finalization');
+  if (!closing) stopWsFinalization = startCleanupWorker(createAttemptsService({ repo: createAttemptsRepository(prisma),
+    storage: supabaseRecordingStorage }).finalizeExpired, 30_000, 'W/S attempt finalization');
   if (settings.NOTIFICATION_WORKER_ENABLED) void dispatch();
   if (settings.GRADING_WORKER_ENABLED) grade();
   if (!closing) stopContentCleanup = startContentCleanup(settings);
@@ -43,7 +49,7 @@ const shutdown = () => {
   clearInterval(gradingTimer);
   server.close(() => {
     void Promise.allSettled([
-      stopLrFinalization?.(), stopContentCleanup?.(), stopAiFeedback?.(), gradingDispatch,
+      stopLrFinalization?.(), stopWsFinalization?.(), stopContentCleanup?.(), stopAiFeedback?.(), gradingDispatch,
     ]).then(() => process.exit(0));
   });
   setTimeout(() => process.exit(1), 10_000).unref();

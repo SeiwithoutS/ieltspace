@@ -1,6 +1,6 @@
 import type { ExamSetAdmin } from "./exam-admin";
-import { toSpeakingContent, toWritingContent, type WsParsed } from "./ws-import";
-import { toListeningContent, toReadingContent, toReadingPatch, type ListeningImport, type ReadingImport } from "./reading-import";
+import { toSpeakingContent, toWritingContent, type WsParsed } from "./ws-import.ts";
+import { toListeningContent, toReadingContent, toReadingPatch, type ListeningImport, type ReadingImport } from "./reading-import.ts";
 
 export type ImportData = WsParsed | ReadingImport | ListeningImport;
 

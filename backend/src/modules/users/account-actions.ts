@@ -79,6 +79,14 @@ export async function updateAccount(actorId: string, targetId: string, action: A
       `;
       if (assigned.present) throw new HttpError(409, 'TEACHER_HAS_ASSIGNED_WORK', 'Giáo viên còn bài đang được giao.');
     }
+    if (target.role === 'LEARNER' && action.kind === 'role' && nextRole !== 'LEARNER') {
+      const [open] = await tx.$queryRaw<{ present: boolean }[]>`
+        SELECT EXISTS (SELECT 1 FROM public.grading_requests g JOIN public.skill_attempts k ON k.id = g.skill_attempt_id
+          JOIN public.attempts a ON a.id = k.attempt_id
+          WHERE a.user_id = ${targetId}::uuid AND g.status IN ('WAITING_ASSIGNMENT', 'ASSIGNED')) AS present
+      `;
+      if (open.present) throw new HttpError(409, 'LEARNER_HAS_OPEN_GRADING', 'Người học còn bài đang chờ hoặc đang được chấm.');
+    }
     if (requiresCode(target, action) && !verified) {
       throw new HttpError(409, 'USER_CHANGED', 'Tài khoản vừa thay đổi. Hãy tải lại chi tiết.');
     }

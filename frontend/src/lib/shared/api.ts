@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 import { getAccessToken, recheckAuthProfile, refresh } from '../auth/auth';
 
 export class ApiError extends Error {
@@ -14,7 +15,7 @@ export class ApiError extends Error {
   }
 }
 
-const base = ((import.meta as any).env?.VITE_API_URL || 'http://localhost:3001/api').replace(/\/$/, '');
+const base = (import.meta.env.VITE_API_URL || 'http://localhost:3001/api').replace(/\/$/, '');
 export const apiUrl = (path: string) => base + (path.startsWith('/') ? path : '/' + path);
 
 function isTokenExpiringSoon(token: string): boolean {
@@ -46,7 +47,7 @@ export type ApiFetchOptions = {
   }) => void;
 };
 
-export async function apiFetch<T = any>(
+export async function apiFetch<T = unknown>(
   path: string,
   options: ApiFetchOptions = {},
   retried = false
@@ -104,7 +105,7 @@ export async function apiFetch<T = any>(
     return null as T;
   }
 
-  let data: any = null;
+  let data: { code?: string; message?: string; details?: unknown } | null = null;
   const contentType = res.headers.get('content-type') || '';
   if (contentType.includes('application/json')) {
     try {

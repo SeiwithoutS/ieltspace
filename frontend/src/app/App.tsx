@@ -22,7 +22,6 @@ window.addEventListener('hashchange', upgradeLegacyDone);
 const initialRoute = location.hash.slice(1);
 const initialContext = /^(Admin|Question)/.test(initialRoute) ? 'AdminHome' : /^Teacher/.test(initialRoute) ? 'TeacherHome' : /^(Student|PracticeHistory|Profile$|MyWS$|Vocab$|Flashcard$)/.test(initialRoute) ? 'StudentLanding' : sessionStorage.getItem('ieltspace-context') || 'StudentLanding';
 sessionStorage.setItem('ieltspace-context', initialContext);
-(window as any).__dcFrom = initialContext;
 const aliases: Record<string, string> = {AvatarMenu:'Profile', ResultsHistory:'PracticeHistory', QTPractice:'PracticeListening', PracticeLibrary:'PracticeListening', PracticeWS:'PracticeWriting', AdminContent:'AdminSamples', StudentHome:'Profile'};
 const publicSamplePages: readonly PageName[] = ["SampleLibrary", "SampleWriting", "SampleSpeaking"];
 const publicLibraryPages: readonly PageName[] = [
@@ -63,7 +62,7 @@ export default function App() {
  const [revision, setRevision] = useState(0);
  const [menu, setMenu] = useState<HTMLElement | null>(null);
  useEffect(() => {
-  let context = sessionStorage.getItem('ieltspace-context') || (/^Admin|^Question/.test(page) ? 'AdminHome' : /^Teacher/.test(page) ? 'TeacherHome' : 'StudentLanding'), previous = page;
+  let context = sessionStorage.getItem('ieltspace-context') || (/^Admin|^Question/.test(page) ? 'AdminHome' : /^Teacher/.test(page) ? 'TeacherHome' : 'StudentLanding');
   let acceptedHash = location.hash;
   let restoring = false;
   const historyIndex = (): number | undefined => {
@@ -72,12 +71,11 @@ export default function App() {
   };
   let acceptedIndex = historyIndex() ?? 0;
   history.replaceState({ ...history.state, ieltspaceRouteIndex: acceptedIndex }, "");
-  (window as any).__dcFrom = context;
-  const go = (name: string) => { const next = resolve(name); (window as any).__dcFrom = /^StaffProfile$/.test(next) ? context : previous;
+  const go = (name: string) => { const next = resolve(name);
    if (/^(Admin|Question)/.test(next)) context = 'AdminHome'; else if (/^Teacher/.test(next)) context = 'TeacherHome'; else if (!/^(StaffProfile|Main|Login|Register|ForgotPassword|CheckEmail|ResetPassword)$/.test(next)) context = 'StudentLanding';
    acceptedHash = location.hash;
    setRouteHash(acceptedHash);
-   sessionStorage.setItem('ieltspace-context',context); previous = next; setMenu(null); setPage(next); window.scrollTo(0,0);
+   sessionStorage.setItem('ieltspace-context',context); setMenu(null); setPage(next); window.scrollTo(0,0);
   };
   // Guard chỉ áp dụng cho ADMIN. Guard có thể bất đồng bộ (hộp thoại trong app): đích được mở sau khi người dùng xác nhận.
   const guarded = (target: string | undefined, run: () => void) => {

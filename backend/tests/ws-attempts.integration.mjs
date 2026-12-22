@@ -842,7 +842,7 @@ test('W/S đã lưu: quyền, phạm vi, đếm phiên và chạy lại job dọ
           });
           await enqueue();
           await queue(processor).runOnce();
-          assert.deepEqual((await row()).details, { reason: 'QUOTA_LIMIT', retryable: false });
+          assert.deepEqual((await row()).details, { reason: 'QUOTA_LIMIT', retryable: true });
           assert.equal((await jobs.read(owner, id)).transcripts[0].text, expectedText);
           assert.equal(new Set(sent).size, 5);
           await queue(processor).runOnce();
@@ -946,7 +946,7 @@ test('W/S đã lưu: quyền, phạm vi, đếm phiên và chạy lại job dọ
           await fail.runOnce();
           assert.equal((await row()).run_count, 3);
           assert.equal((await row()).status, 'FAILED');
-          assert.deepEqual((await row()).details, { reason: 'TEMPORARY_UNAVAILABLE', retryable: false });
+          assert.deepEqual((await row()).details, { reason: 'TEMPORARY_UNAVAILABLE', retryable: true });
         });
 
         await workerTest.test('worker thay thế thu hồi lease hết hạn và kết quả cũ không ghi đè', async () => {

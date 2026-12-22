@@ -705,6 +705,18 @@ test('Admin account history, staff creation, MFA, deletion and protection agains
   assert.deepEqual((await db.query('SELECT skill,max_pending FROM public.teacher_permissions WHERE teacher_id=$1', [recovered.id])).rows,
     [{ skill: 'WRITING', max_pending: 10 }]);
   assert.equal((await retryStaff(previousStaff)).status, 409);
+  Object.defineProperty(prisma, '$queryRaw', {
+    configurable: true, value: async () => { throw new Error('Temporary fixture outage'); },
+  });
+  try {
+    const interrupted = await request('/auth/refresh', refresh);
+    assert.equal(interrupted.status, 503);
+    assert.equal(interrupted.body.code, 'AUTH_UNAVAILABLE');
+    assert.ok(interrupted.cookies.some(cookie => cookie.startsWith('ielts_refresh_token=test-refresh;') && cookie.includes('Max-Age=172800')));
+    assert.equal(interrupted.body.session, undefined);
+  } finally {
+    Object.defineProperty(prisma, '$queryRaw', { value: internal.$queryRaw, configurable: true });
+  }
   for (const [path, options] of [['/auth/login', password], ['/auth/refresh', refresh]]) {
     const signedIn = await request(path, options);
     assert.equal(signedIn.status, 200);
@@ -891,6 +903,14 @@ test('Admin account history, staff creation, MFA, deletion and protection agains
   assert.deepEqual(removedRecordings, []);
   assert.deepEqual((await db.query('select recordings from public.account_deletion_jobs where user_id=$1', [profile.id])).rows[0].recordings, [recording]);
   rejectRecordingDeletion = false;
+  // An invalid path must stay pending without deleting another learner's audio.
+  for (const invalid of [`speaking/${activeAdmin.id}/${submissionId}/answer.webm`, 'practice/old.wav']) {
+    await db.query('UPDATE public.account_deletion_jobs SET recordings=ARRAY[$2::text] WHERE user_id=$1', [profile.id, invalid]);
+    assert.equal((await cleanup()).body.cleanup, 'PENDING');
+    assert.deepEqual(removedRecordings, []);
+    assert.deepEqual(unexpectedProviderRequests, []);
+  }
+  await db.query('UPDATE public.account_deletion_jobs SET recordings=ARRAY[$2::text] WHERE user_id=$1', [profile.id, recording]);
   assert.equal((await cleanup()).body.cleanup, 'PENDING');
   assert.deepEqual(removedRecordings, [recording]);
   rejectAuthDeletion = false;

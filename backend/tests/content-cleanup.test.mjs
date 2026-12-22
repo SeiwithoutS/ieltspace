@@ -46,3 +46,23 @@ test('Dọn thử lại sau lỗi, không chồng lượt và không chạy lạ
   assert.equal(runs, 2);
   assert.equal(peak, 1);
 });
+
+test('Khởi động lại nhận ngay việc dở dang, dừng giữa hai lần không chạy trùng', async () => {
+  const pending = new Set(['fixture']);
+  let attempts = 0;
+  const run = async () => {
+    if (pending.size && ++attempts === 1) return { failed: 1 };
+    pending.clear();
+    return { failed: 0 };
+  };
+  const runUntilShutdown = async () => {
+    const stop = startCleanupWorker(run, 3_600_000, 'Fixture');
+    await stop();
+  };
+  await runUntilShutdown();
+  assert.equal(pending.size, 1);
+  await runUntilShutdown();
+  assert.equal(pending.size, 0);
+  await runUntilShutdown();
+  assert.equal(attempts, 2);
+});

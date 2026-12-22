@@ -20,7 +20,7 @@ Gemini yêu cầu người dùng API từ 18 tuổi và hạn chế ứng dụng
 
 - PostgreSQL giữ một job cho mỗi lượt, gồm lượt hỗ trợ đã dùng, trạng thái, kết quả AI v1, nhận xét và dẫn chứng. Điểm AI không ghi vào điểm giáo viên hay thống kê học tập.
 - Dùng hạn nội dung hiệu lực của bài gốc. Với lượt Luyện tập thông thường, hạn gốc là 30 ngày từ lúc hoàn thành. Việc mở lại, gửi AI hoặc nhận kết quả AI không kéo dài hạn. Hạn của luồng giáo viên tiếp tục theo BR-CONTENT-001/002. [Quy tắc nghiệp vụ](../BUSINESS_RULES.md).
-- Hết hạn, hủy hoặc xóa tài khoản chặn truy cập theo API. Lượt quét tiếp theo xóa `details` chứa điểm AI, nhận xét và dẫn chứng, giữ mã job, metadata liên kết và trạng thái `EXPIRED`. Hàng đợi không lưu bản sao của audio hoặc toàn bộ transcript. Xóa cứng lượt gốc xóa job theo khóa ngoại. [Migration 30](../csdl/30_ai_feedback_jobs.sql).
+- Khi hết hạn, API chặn truy cập nội dung gốc. Khi dọn bài hoàn thành, hệ thống xóa `details` và bản chép lời, giữ điểm, nhận xét, gợi ý cùng trích dẫn nguyên văn theo BR-CONTENT-002. Tài khoản đã xóa không được đọc lại kết quả. Xóa cứng lượt gốc xóa job theo khóa ngoại. [Migration 30](../csdl/30_ai_feedback_jobs.sql).
 
 ## Hạn mức và ngân sách
 

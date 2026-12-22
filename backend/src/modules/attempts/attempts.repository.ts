@@ -1,3 +1,4 @@
+import { expireFeedbackFields } from '../grading/ai-feedback-retention.js';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma.js';
 import { HttpError } from '../../utils/http.js';
@@ -124,8 +125,6 @@ export type AttemptsRepository = {
   deleteAttempt(
     attempt: AttemptRecord
   ): Promise<{ deleted: boolean; paths: string[]; reason?: 'SUBMITTED' | 'COMPLETED' }>;
-  // Chỉ để xem trước (job không --apply).
-  listExpiredContent(now: Date, limit: number): Promise<ExpiredAttempt[]>;
   // Dọn dẹp hai bước: (1) đổi trạng thái DB có điều kiện, hàng bản ghi chuyển DELETED nhưng GIỮ audio_path và trả
   // đường dẫn; (2) service xóa file rồi gọi clearDeletedPaths. Xóa file lỗi thì audio_path còn nguyên để lần sau thử lại.
   claimExpiredContent(now: Date, limit: number): Promise<ExpiredAttempt[]>;
@@ -455,17 +454,6 @@ export function createAttemptsRepository(db: typeof prisma = prisma): AttemptsRe
       });
     },
 
-    async listExpiredContent(now, limit) {
-      // BR-CONTENT-002: không xóa khi còn yêu cầu chấm đang chờ/đã phân công.
-      return withPaths(db, await db.$queryRaw<Array<{ id: string }>>`
-        SELECT sa.id FROM ${attemptFrom}
-        WHERE sa.status = 'COMPLETED' AND (sa.content_status = 'EXPIRED' OR
-          (sa.content_status = 'AVAILABLE' AND sa.content_expires_at <= ${now}::timestamptz))
-          AND NOT EXISTS (SELECT 1 FROM public.grading_requests g WHERE g.skill_attempt_id = sa.id
-            AND g.status IN ('WAITING_ASSIGNMENT', 'ASSIGNED'))
-        ORDER BY sa.content_expires_at LIMIT ${limit}`);
-    },
-
     async claimExpiredContent(now, limit) {
       // BR-CONTENT-002: không xóa khi còn yêu cầu chấm đang chờ/đã phân công. Điều kiện nằm ngay trong UPDATE.
       return db.$transaction(async (tx) => {
@@ -533,21 +521,13 @@ export function createAttemptsRepository(db: typeof prisma = prisma): AttemptsRe
 }
 
 // Bản ghi của các lượt vừa claim: xóa nội dung chữ, chuyển DELETED, giữ audio_path (đến khi xóa file xong).
-async function markContentRows(tx: Pick<typeof prisma, '$queryRaw'>, ids: string[], now: Date): Promise<ExpiredAttempt[]> {
+async function markContentRows(tx: Pick<typeof prisma, '$queryRaw' | '$executeRaw'>, ids: string[], now: Date): Promise<ExpiredAttempt[]> {
   if (ids.length === 0) return [];
+  await tx.$executeRaw`UPDATE public.ai_feedback_jobs j SET ${expireFeedbackFields(now, Prisma.sql`s.status='COMPLETED' AND u.status<>'DELETED'`)}
+    FROM public.skill_attempts s JOIN public.attempts a ON a.id=s.attempt_id JOIN public.users u ON u.id=a.user_id
+    WHERE s.id=j.skill_attempt_id AND j.skill_attempt_id=ANY(${ids}::uuid[]) AND j.status<>'EXPIRED'`;
   const rows = await tx.$queryRaw<Array<{ id: string; path: string | null }>>`
     UPDATE public.submission_contents SET text_content = NULL, recording_status = 'DELETED', updated_at = ${now}::timestamptz
     WHERE skill_attempt_id = ANY(${ids}::uuid[]) RETURNING skill_attempt_id AS id, audio_path AS path`;
   return ids.map((id) => ({ id, paths: rows.filter((r) => r.id === id && r.path).map((r) => r.path as string) }));
-}
-
-async function withPaths(db: typeof prisma, rows: Array<{ id: string }>): Promise<ExpiredAttempt[]> {
-  const result: ExpiredAttempt[] = [];
-  for (const row of rows) {
-    const files = await db.$queryRaw<Array<{ path: string }>>`
-      SELECT audio_path AS path FROM public.submission_contents
-      WHERE skill_attempt_id = ${row.id}::uuid AND audio_path IS NOT NULL`;
-    result.push({ id: row.id, paths: files.map((f) => f.path) });
-  }
-  return result;
 }

@@ -27,7 +27,7 @@ test('L/R sessions save, resume, resolve concurrent edits and count completion o
       CREATE TABLE public.exam_sets (id uuid PRIMARY KEY, name text);
       CREATE TABLE public.exams (id uuid PRIMARY KEY, exam_set_id uuid, title text);
       CREATE TABLE public.exam_skills (id uuid PRIMARY KEY, exam_id uuid, skill text, form text);
-      CREATE TABLE public.exam_sections (id uuid PRIMARY KEY, exam_skill_id uuid);
+      CREATE TABLE public.exam_sections (id uuid PRIMARY KEY, exam_skill_id uuid, order_no int);
       CREATE TABLE public.question_groups (id uuid PRIMARY KEY);
       CREATE TABLE public.questions (id uuid PRIMARY KEY);
       CREATE TABLE public.band_scales (id uuid PRIMARY KEY);
@@ -44,7 +44,9 @@ test('L/R sessions save, resume, resolve concurrent edits and count completion o
         writing_target numeric, speaking_target numeric, daily_session_target int);
       CREATE TABLE public.grading_requests (id uuid, skill_attempt_id uuid, status text,
         cancel_reason text, assignment_deadline timestamptz, requested_at timestamptz);
-      CREATE TABLE public.grading_reviews (grading_request_id uuid, status text, published_at timestamptz);
+      CREATE TABLE public.grading_reviews (grading_request_id uuid, status text, published_at timestamptz,
+        id uuid default gen_random_uuid(), overall_score numeric);
+      CREATE TABLE public.grading_scores (grading_review_id uuid, section_id uuid);
       ${definitions.join('\n')}
     `);
     await engine.exec(await readFile(new URL('../../docs/csdl/26_speaking_attempts.sql', import.meta.url), 'utf8'));

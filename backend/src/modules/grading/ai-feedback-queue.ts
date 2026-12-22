@@ -1,8 +1,10 @@
 import { Prisma } from '@prisma/client';
+import { env } from '../../config.js';
+import { expireFeedbackFields } from './ai-feedback-retention.js';
 import { ZodError } from 'zod';
 import { prisma } from '../../lib/prisma.js';
 import { HttpError } from '../../utils/http.js';
-import { createAiFeedbackService, retainedBandOnExpiry, type AiFeedbackJobUpdate } from './ai-feedback.service.js';
+import { createAiFeedbackService, type AiFeedbackJobUpdate } from './ai-feedback.service.js';
 import { speakingTranscriptsSchema, type AiFeedbackResponse, type SpeakingTranscripts } from './ai-feedback-contract.js';
 
 const maxRuns = 3;
@@ -46,9 +48,9 @@ function failure(error: unknown, runs: number, now: Date): AiFeedbackJobUpdate {
 }
 
 export function createAiFeedbackQueue({ db = prisma, sampleIds, process, clock = () => new Date(),
-  timeoutMs, acceptsJobs = () => true, writingEnabled = false, azureOnly = false }: {
+  cleanupExpired = env.ATTEMPT_CLEANUP_WORKER_ENABLED, timeoutMs, acceptsJobs = () => true, writingEnabled = false, azureOnly = false }: {
   db?: typeof prisma; sampleIds?: string[]; process: ProcessAiFeedback; clock?: () => Date; timeoutMs?: number;
-  acceptsJobs?: () => boolean; writingEnabled?: boolean; azureOnly?: boolean;
+  cleanupExpired?: boolean; acceptsJobs?: () => boolean; writingEnabled?: boolean; azureOnly?: boolean;
 }) {
   const jobs = createAiFeedbackService(db, clock);
   const allowed = sampleIds && [...new Set(sampleIds)].map(id => Prisma.sql`${id}::uuid`);
@@ -59,14 +61,16 @@ export function createAiFeedbackQueue({ db = prisma, sampleIds, process, clock =
   async function expire() {
     const now = clock();
     return db.$executeRaw`WITH expired AS (
-      SELECT j.id FROM ${source} JOIN public.ai_feedback_jobs j ON s.id=j.skill_attempt_id
-      WHERE j.status<>'EXPIRED' AND (u.status='DELETED' OR s.status='ABANDONED' OR s.content_status IN ('DELETED','EXPIRED')
-        OR (s.content_status='AVAILABLE' AND (s.content_expires_at IS NULL OR s.content_expires_at<=${now}::timestamptz)))
-      ORDER BY j.id LIMIT ${maxCleanup} FOR UPDATE OF j SKIP LOCKED
-    ) UPDATE public.ai_feedback_jobs j SET status='EXPIRED',
-      retained_band=${retainedBandOnExpiry},
-      details='{}'::jsonb, previous_transcript=NULL, transcript_rows=NULL, updated_at=${now}::timestamptz,
-      revision=j.revision+1, lease_until=NULL FROM expired WHERE j.id=expired.id`;
+      SELECT j.id, u.status<>'DELETED' AND s.status='COMPLETED' AS keep_feedback
+      FROM ${source} JOIN public.ai_feedback_jobs j ON s.id=j.skill_attempt_id
+      WHERE (j.status<>'EXPIRED' OR (u.status='DELETED' AND j.retained_band ? 'feedback'))
+        AND (u.status='DELETED' OR s.status='ABANDONED' OR s.content_status='DELETED'
+        OR (${cleanupExpired} AND s.status='COMPLETED'
+          AND (s.content_status='EXPIRED' OR (s.content_status='AVAILABLE' AND s.content_expires_at<=${now}::timestamptz))
+          AND NOT EXISTS (SELECT 1 FROM public.grading_requests g WHERE g.skill_attempt_id=s.id
+            AND g.status IN ('WAITING_ASSIGNMENT','ASSIGNED'))))
+      ORDER BY j.id LIMIT ${maxCleanup} FOR UPDATE OF s,j SKIP LOCKED
+    ) UPDATE public.ai_feedback_jobs j SET ${expireFeedbackFields(now, Prisma.sql`expired.keep_feedback`)} FROM expired WHERE j.id=expired.id`;
   }
 
   async function claim() {

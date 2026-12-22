@@ -1,10 +1,52 @@
-# Báo cáo tổng hợp toàn dự án IELTSpace ngày 13/12/2026
+# Báo cáo tổng hợp toàn dự án IELTSpace · cập nhật 20/12/2026
 
 ## Phạm vi và trạng thái
+
+**[Cập nhật 20/12](#luu-ai)** Sau 30 ngày, người học vẫn xem được điểm, nhận xét, gợi ý và dẫn chứng trích nguyên văn của AI. Nội dung gốc áp dụng hạn lưu cũ.
+
+[Đợt 8](#dot-8) và [đợt 9](#dot-9) dùng chung [hướng dẫn triển khai và quản lý lịch dọn](#trien-khai) ở cuối báo cáo.
+
+**[Đợt 9](#dot-9)** đã rà lại mã, sửa lỗi lịch sử điểm, thời hạn đọc bài và phiên đăng nhập. Tổng cộng 434 ca đạt, 0 lỗi và 1 ca bỏ qua. [Báo cáo đồ án Word](../BAO_CAO_DO_AN_IELTSpace.docx) đã cập nhật đến đợt 9. Mã thay đổi từ đợt 8 vẫn nằm trên máy, chưa push hoặc triển khai.
+
+**[Đợt 8](#dot-8)** đã cập nhật backend trên nhánh `THuong`, giữ nguyên giao diện. Render đã lưu đường dẫn kiểm tra sức khỏe. Ba lịch dọn vẫn tắt. Không triển khai mã mới lên hosting trong đợt này.
 
 Rà soát nhánh `THuong` từ `3971e4c` theo bốn vai trò Khách, Người học, Giáo viên và Quản lý. Đã sửa FIX-01 đến FIX-10 trong hai đợt đầu, giữ bố cục giao diện và cách tính lượt. API bổ sung hai trường tùy chọn. Sau hai đợt, đã áp dụng migration 39 lên Supabase chính và kiểm tra lại dịch vụ phiên âm Listening qua hai lần khởi động lại. Đợt 3 đã kiểm thử bốn kỹ năng, chấm AI, chấm giáo viên và áp dụng migration 40 trên Supabase chính. Đợt 4 đã kiểm tra quản lý, tài khoản, phân quyền, nhập đề, hỗ trợ và thông báo trên dữ liệu thử. Đợt 5 đã bổ sung nhập tệp theo tên, thử xác thực và xóa tài khoản giả, tối ưu tiến độ và kiểm tra tiêu chí Speaking. Chưa triển khai ứng dụng.
 
 **Kết quả sau đợt 7** gồm bảy mục R6-01 đến R6-07 đã xử lý và thay đổi hạn lưu theo migration 41. Hạn lưu Writing và Speaking là 30 ngày. Đã gia hạn 11 bài trên Supabase chính. Frontend đạt 214/214 ca. Backend đạt 211/212 ca, bỏ qua một ca JWT thật. Ba lịch dọn dữ liệu vẫn tắt.
+
+<a id="luu-ai"></a>
+## Giữ kết quả AI khi hết hạn bài làm · 20/12/2026
+
+### Phạm vi và trạng thái
+
+Áp dụng cho chủ bài luyện Speaking và Writing. Đã sửa và thử trên máy với dữ liệu giả. Giữ nguyên bố cục, cách tính lượt và quyền giáo viên. Không triển khai, không thay đổi cấu hình Render, Supabase hay R2. Cả ba lịch dọn tiếp tục mặc định tắt.
+
+### Công việc đã thực hiện
+
+- Khi hết hạn 30 ngày, người học vẫn thấy điểm đã chấm, tóm tắt, nhận xét từng tiêu chí, nhận xét từng câu Speaking nếu có, lý do thiếu điểm, gợi ý cải thiện và dẫn chứng trích nguyên văn đúng câu hoặc Task. Phiếu giáo viên đã công bố vẫn được ưu tiên ở bảng điểm chính.
+- [API](../../backend/src/modules/grading/ai-feedback.service.ts) dùng cùng [quy tắc lọc](../../backend/src/modules/grading/ai-feedback-retention.ts) trước và sau khi dọn. Khi lịch tắt, quá hạn chỉ chặn truy cập nội dung gốc. Khi dọn, job lưu phần phản hồi trong `retained_band.feedback` và xóa dữ liệu nguồn. Dùng cột JSONB của migration 38, không cần thêm bảng hoặc chạy migration mới.
+- Dẫn chứng vẫn chứa những câu người học đã viết hoặc nói. Không cấp toàn bài Writing, toàn bộ transcript, tệp, liên kết tải hay đoạn âm thanh qua kết quả hết hạn. Bài chỉ phiên âm không có nhận xét mới. Không gửi lại AI, không trừ thêm lượt.
+- Quy tắc này thay phần xóa nhận xét và dẫn chứng trong FIX-01 và FIX-05. Bài đã dọn theo cơ chế chỉ lưu điểm vẫn xem được điểm, không thể khôi phục phần đã mất từ số điểm.
+
+### Kiểm tra và bằng chứng
+
+| Kiểm tra | Môi trường | Kết quả ghi nhận |
+|---|---|---|
+| Build backend và frontend | Node.js trên máy | Cả hai đạt |
+| [Dữ liệu W/S](../../backend/tests/ws-attempts.integration.mjs) và hồi quy backend | PGlite, dữ liệu giả, phản hồi AI giả | 202 đạt, 0 lỗi, 12 bỏ qua. Kiểm tra trước và sau dọn, chạy dọn lặp, quyền chủ bài, tài khoản bị xóa, bài thiếu điểm, bản cũ, toàn văn và mốc nghe không bị trả lại |
+| [Đọc và hiển thị kết quả](../../frontend/tests/ai-feedback-retention.test.mjs) và hồi quy frontend | React kết xuất HTML với API giả | 221/221 đạt. Hiển thị trích dẫn từng Task và câu Speaking, từ chối dẫn chứng sai phạm vi, đọc được dữ liệu cũ chỉ còn điểm |
+
+### Phần còn mở
+
+- 11 ca ngoài luồng này yêu cầu cơ sở dữ liệu PostgreSQL thử riêng, 1 ca yêu cầu tài khoản thử Supabase. Chưa kiểm tra bản triển khai hoặc phiên trình duyệt thật.
+
+### Bước tiếp theo
+
+1. Khi phát hành, cập nhật cả frontend và backend. Có thể kiểm tra lại bằng bài thử đã hết hạn mà không bật lịch dọn.
+
+### Tài liệu và cách tái hiện
+
+Xem [BR-CONTENT-002](../BUSINESS_RULES.md), [hợp đồng phản hồi](../intent/hop-dong-phan-hoi-ai-ws-v1.md) và [trang kết quả](../../frontend/src/pages/results/ResultWS.tsx). Chạy `npm run build` trong từng dự án. Với backend, đặt `SAMPLE_TEST_PGLITE_MODULE` tới mô-đun PGlite, tắt gọi nhà cung cấp thật rồi chạy `node --test tests/ws-attempts.integration.mjs`. Từ frontend, chạy `node --import ../backend/node_modules/tsx/dist/loader.mjs --test tests/ai-feedback-retention.test.mjs`.
 
 [Bản Word dùng cho đồ án](../BAO_CAO_DO_AN_IELTSpace.docx) tóm tắt kiến trúc, nghiệp vụ và kết quả cuối. Các bảng theo đợt bên dưới giữ số liệu tại thời điểm kiểm tra. Xem thêm [luồng Speaking từ bản chép lời](#speaking-từ-bản-chép-lời).
 
@@ -19,7 +61,7 @@ Rà soát nhánh `THuong` từ `3971e4c` theo bốn vai trò Khách, Người h�
 
 | Mã | Thay đổi | Kết quả xác nhận |
 |---|---|---|
-| FIX-01 · P1-01 | [Dịch vụ](../../backend/src/modules/grading/ai-feedback.service.ts#L26) và [worker](../../backend/src/modules/grading/ai-feedback-queue.ts#L68) dùng chung quy tắc lưu số điểm khi hết hạn. Chọn kết quả có điểm, kể cả khi chỉ đủ một phần bằng chứng, hoặc kết quả bản chép lời cũ nếu cần | Speaking giữ 7 và 6, Writing một Task giữ band 7 và các điểm tiêu chí, Writing đủ hai Task giữ band 6,5. Bài thiếu ảnh giữ đúng các điểm có căn cứ. Chạy lại không thay đổi số điểm và lượt. Bài chỉ phiên âm không sinh điểm. Đã xóa transcript, nhận xét và dẫn chứng khỏi job |
+| FIX-01 · P1-01 | [Dịch vụ](../../backend/src/modules/grading/ai-feedback.service.ts#L26) và [worker](../../backend/src/modules/grading/ai-feedback-queue.ts#L68) dùng chung quy tắc lưu số điểm khi hết hạn. Chọn kết quả có điểm, kể cả khi chỉ đủ một phần bằng chứng, hoặc kết quả bản chép lời cũ nếu cần | Speaking giữ 7 và 6, Writing một Task giữ band 7 và các điểm tiêu chí, Writing đủ hai Task giữ band 6,5. Bài thiếu ảnh giữ đúng các điểm có căn cứ. Chạy lại không thay đổi số điểm và lượt. Bài chỉ phiên âm không sinh điểm. Quy tắc xóa nhận xét và dẫn chứng của đợt này đã được thay thế [ngày 20/12](#luu-ai) |
 | FIX-02 · P1-02 | [Xóa Test](../../backend/src/modules/exams/exam-tests.service.ts#L174) lấy khóa bộ đề trước khi truy vấn điều kiện xóa | [Ca hai kết nối](../../backend/tests/exams-services.test.mjs#L215) thất bại trên mã cũ. Sau sửa, xóa chờ giao dịch công khai rồi trả 409 EXAM_NOT_DELETABLE. Kỹ năng còn ở trạng thái công khai, không có nhật ký xóa. Test có lượt làm bị chặn, Test trống vẫn xóa được |
 | FIX-03 · P1-03 | [Bộ test PostgreSQL](../../backend/tests/fixtures/test-database.mjs) kiểm tra URL thử trước khi nạp Prisma. Tạo và dọn tài khoản giả, bỏ phụ thuộc ID quản lý có sẵn. Áp dụng cho đề thi, nhập XLSX và kiểm thử ghi từ vựng | Thiếu URL thử, cả 9 ca ghi dữ liệu được bỏ qua dù đã có DATABASE_URL. 5 trường hợp URL thiếu, sai hoặc ngoài phạm vi bị chặn. Sau khi chạy và thử lại, DB thử còn 0 người dùng và 0 bộ đề |
 
@@ -28,7 +70,7 @@ Rà soát nhánh `THuong` từ `3971e4c` theo bốn vai trò Khách, Người h�
 | Mã | Phạm vi và thay đổi | Kiểm tra sau sửa |
 |---|---|---|
 | FIX-04 · P2-01 | [Xóa Test](../../backend/src/modules/exams/exam-tests.service.ts) đánh số liên tiếp trong giao dịch, chỉ đổi tên mặc định. Thêm mới và [nhập XLSX](../../backend/src/modules/exams/exam-import.service.ts) dùng số trống đầu tiên với bộ đề cũ. [Hộp nhập](../../frontend/src/components/exams/WsImportDialog.tsx) kiểm tra theo số thực tế | [Kiểm thử nhập](../../backend/tests/exam-import.integration.mjs) xóa Test 2 trong bốn Test, giữ ID, tên riêng và liên kết phiên bản. Phát hiện đích cũ, thử thêm, nhập vào khoảng trống, gửi lặp và hoàn tác. Không đánh số lại hàng loạt bộ đề thật |
-| FIX-05 · P2-02 | [API](../../backend/src/modules/grading/ai-feedback.service.ts) trả `retainedScores` cho chủ bài khi còn điểm. [Trang kết quả](../../frontend/src/pages/results/ResultWS.tsx) ưu tiên điểm giáo viên đã công bố. [Lịch sử và thống kê](../../backend/src/modules/learner/study-overview.ts) tách điểm bài lẻ khỏi trung bình toàn kỹ năng | Kiểm tra trước và sau dọn, dọn lặp, điểm Speaking cũ, Writing lẻ, thiếu bằng chứng và quyền đọc. F5 vẫn thấy điểm Task 2. Job hết hạn không trả bản chép lời, nhận xét hay dẫn chứng. Điểm từng bị xóa mà không có bản lưu không thể khôi phục |
+| FIX-05 · P2-02 | [API](../../backend/src/modules/grading/ai-feedback.service.ts) trả `retainedScores` cho chủ bài khi còn điểm. [Trang kết quả](../../frontend/src/pages/results/ResultWS.tsx) ưu tiên điểm giáo viên đã công bố. [Lịch sử và thống kê](../../backend/src/modules/learner/study-overview.ts) tách điểm bài lẻ khỏi trung bình toàn kỹ năng | Kiểm tra trước và sau dọn, dọn lặp, điểm Speaking cũ, Writing lẻ, thiếu bằng chứng và quyền đọc. F5 vẫn thấy điểm Task 2. Từ [ngày 20/12](#luu-ai), API giữ nhận xét và trích dẫn khi hết hạn. Điểm từng bị xóa mà không có bản lưu không thể khôi phục |
 | FIX-06 · P2-03 | [Thẻ mục tiêu](../../frontend/src/components/profile/GoalCards.tsx) và biểu đồ dùng chung dữ liệu tiến độ. [API](../../backend/src/modules/learner/study.routes.ts) dùng `editedField` để giữ giá trị mới nhất của thẻ kia khi ghi | Thử hai tab thay đổi lần lượt band và số phiên. Khi trở lại tab đầu, cả hai giá trị khớp. Gửi lặp không tạo thêm dòng lịch sử |
 | FIX-07 · P2-04 | [Tác vụ Listening](../../backend/src/modules/exams/transcription-store.ts) dùng PostgreSQL khi có [migration 39](../csdl/39_listening_transcription_jobs.sql). Cùng người tạo, kỹ năng, Section và tệp thì dùng lại tác vụ đang chạy hoặc đã xong trong một giờ. [Hộp phiên âm](../../frontend/src/components/exams/lr-editor/TranscribeModal.tsx) đọc lại trạng thái khi lỗi mạng | [Hai phiên dịch vụ](../../backend/tests/listening-transcription.integration.mjs) cùng DB thử đọc được kết quả. Gửi đồng thời chỉ gọi hàm phiên âm một lần, sai chủ nhận 403, hết hạn nhận 404. Mô phỏng tác vụ treo quá năm phút rồi thử lại. Đã thử thêm qua ba tiến trình backend riêng sau khi áp dụng migration. Dòng hết hạn được dọn ở lần bắt đầu phiên âm tiếp theo |
 | FIX-08 · P2-05 | [Lịch dọn dữ liệu](../../backend/src/jobs/content-cleanup.ts) chạy theo từng cờ. Một worker chờ lượt trước kết thúc, thử lại sau tối đa năm phút khi gặp lỗi, đợi lượt đang chạy khi dừng | [Kiểm thử giả lập](../../backend/tests/content-cleanup.test.mjs) khi tắt hết, bật riêng từng lịch và bật cả ba. Kiểm tra thử lại, giữ tệp còn được tham chiếu và không chạy chồng. Giữ tắt trên DB chính |
@@ -42,9 +84,65 @@ Rà soát nhánh `THuong` từ `3971e4c` theo bốn vai trò Khách, Người h�
 
 ## Kiểm tra và bằng chứng
 
-### Rà soát trước khi commit
+<a id="dot-9"></a>
+
+### Đợt 9 · Rà soát toàn dự án ngày 19/12/2026
+
+Phạm vi gồm bốn vai trò, các luồng làm bài, nhập đề, chấm điểm, thống kê, từ vựng, tài khoản, thông báo và hỗ trợ. Đối chiếu mã hiện tại trên nhánh `THuong` từ `468687b` và các thay đổi chưa commit. Giữ bố cục và cách thao tác hiện có. Không đổi hạn lưu, bật lịch dọn, dùng tài khoản thật hoặc chạy migration trên Supabase chính.
+
+| Mã | Hiện tượng tái hiện | Kết quả sau sửa |
+| --- | --- | --- |
+| R9-01 | Giáo viên công bố Writing Task 2 được 7 nhưng lịch sử thiếu điểm và nguồn. | [Truy vấn lịch sử](../../backend/src/modules/learner/study-overview.ts) lấy điểm từ phiếu đã công bố cho đúng một phần. [Ca bài cũ](../../backend/tests/grading-workflow.integration.mjs) phục hồi cả nhãn Task 2 trước và sau khi đánh dấu xóa nội dung, loại điểm lẻ khỏi bộ lọc band toàn kỹ năng. |
+| R9-02 | Khi truy vấn kéo dài qua giờ hết hạn, API còn trả văn bản hoặc cấp URL âm thanh. | [API bài làm](../../backend/src/modules/attempts/attempts.service.ts) và [phiếu chấm](../../backend/src/modules/grading/review.service.ts) kiểm tra lại thời điểm trước khi trả dữ liệu. Mô phỏng đồng hồ đi qua hạn, nhận 410 khi đọc Task và lấy URL, phiếu giữ điểm công bố và ẩn dữ liệu hết hạn. |
+| R9-03 | Lỗi lần gửi lại sau 401 bị thay bằng lỗi ban đầu. | [API phía trình duyệt](../../frontend/src/lib/shared/api.ts) giữ 409, 503, chi tiết xung đột và lỗi mạng. |
+| R9-04 | Khi làm mới sớm hoặc sau 401, tab cũ có thể tiếp tục dùng phiên bị khóa hoặc gửi yêu cầu dưới tài khoản khác. | [Phiên người dùng](../../frontend/src/lib/auth/auth.ts) kiểm tra người dùng và lần đăng xuất. [Năm ca frontend](../../frontend/tests/session-refresh.test.mjs) gồm cả phản hồi đến sau khi đăng xuất từ tab khác. |
+| R9-05 | Lỗi DB tạm thời sau khi Supabase đổi token làm mất luôn cookie. | [Backend](../../backend/src/modules/auth/auth.routes.ts) giữ cookie mới, trả 503 và không cấp access token khi chưa đọc được hồ sơ. Hồ sơ bị khóa hoặc không tồn tại vẫn bị từ chối. [Ca thử tài khoản](../../backend/tests/admin-users.integration.mjs) dùng dịch vụ giả. |
+
+**Kiểm thử và bằng chứng**
+
+| Phạm vi | Môi trường | Kết quả |
+| --- | --- | --- |
+| Frontend | TypeScript, Vite và Node | Build đạt, 219/219 ca đạt. Bỏ nhập động thừa của cùng module đồng bộ bài làm. |
+| Backend | TypeScript, PostgreSQL 19 riêng, PGlite, Supabase và kho tệp giả | Typecheck và build đạt. Trong 216 ca có 215 đạt, 0 lỗi, bỏ qua một ca xác thực JWT và bộ nhớ đệm hồ sơ. Cụm thử còn 0 người dùng, bộ đề và đối tượng lưu trữ khi dừng. |
+| Bản demo đã phát hành trước đó | HTTP công khai | Vercel `/login`, Render `/api/health` và `/api/exam-sets` trả 200. OPTIONS đăng nhập từ Vercel trả 204. Không dùng các phản hồi này để kết luận về phiên sau đăng nhập hoặc mã chưa triển khai. |
+| Tài liệu | Báo cáo đồ án và hợp đồng API | Cập nhật thời hạn cookie 48 giờ, cách hiểu hạn lưu, các trường hợp khôi phục phiên, điểm bài lẻ và phạm vi kiểm thử. |
+
+**Quyền xem và nơi lưu.** Hết hạn xem bài thì ứng dụng chặn đọc và tải. Khi ba lịch tắt, riêng việc vượt hạn không tự xóa văn bản Writing trong PostgreSQL hay tệp Speaking trong Supabase Storage. Lịch sử và điểm đã công bố vẫn xem được. Khi chờ hoặc đã phân công thì bài được giữ. Nếu hủy, dùng hạn gốc. Khi công bố, hạn mới là 30 ngày từ lúc công bố. Mã trước đợt 8 có worker riêng có thể dọn chi tiết AI ngay cả khi tắt ba lịch. Bản sửa đợt 8 chỉ có hiệu lực ở môi trường đã cập nhật mã.
+
+**Cách tái hiện.** Dùng các lệnh trong [Tài liệu và cách tái hiện](#tài-liệu-và-cách-tái-hiện) cùng cấu hình riêng của ca nhập Excel ở đợt 8. Cơ sở dữ liệu giả của lịch sử và L/R cần có bảng điểm, mã phần và thứ tự phần như schema hiện tại. Không cần đổi schema chính. Các ca kiểm thử thật còn lại ghi ở [Phần còn mở](#phần-còn-mở).
+
+<a id="dot-8"></a>
+
+### Đợt 8 · Nghiệm thu bản demo ngày 19/12/2026
+
+| Mục | Phạm vi | Kết quả kiểm tra |
+| --- | --- | --- |
+| DEP-01 | [Express](../../backend/src/app.ts) và [giới hạn đăng nhập](../../backend/tests/google-cookie.test.mjs) | Trên Render production, tin một bước chuyển tiếp. Hai yêu cầu cùng IP gần nhất còn 19 rồi 18 lượt dù địa chỉ phía trước thay đổi. IP thứ hai còn 19 lượt. Máy phát triển bỏ qua địa chỉ chuyển tiếp. Chờ kiểm tra hai mạng thật sau khi phát hành mã. |
+| DEP-02 | Chạy đồng thời hai backend | Bỏ theo quyết định của chủ dự án. Chạy luân phiên backend trên máy và Render cho buổi báo cáo. |
+| DEP-03 | [Xem trước](../../backend/src/jobs/preview-cleanup.ts) | Sau khi build, chạy `npm run cleanup:preview` từ backend. PostgreSQL đọc cùng một ảnh chụp dữ liệu, không giới hạn theo số lượng mỗi lượt dọn. Kết quả chỉ gồm số đếm và dung lượng. |
+| DEP-04 | [Hạn nội dung](../../backend/src/modules/attempts/attempts.repository.ts) và [điểm AI](../../backend/src/modules/grading/ai-feedback-retention.ts) | Khi lịch dọn bài tắt, worker AI không tự xóa chi tiết chỉ vì đến hạn. API vẫn chặn đọc nội dung hết hạn. Khi dọn bài, một giao dịch giữ điểm và lượt đã dùng, xóa nội dung, nhận xét và bản chép lời. Bài đang giữ cho giáo viên được bảo vệ. Xử lý nội dung hoặc tài khoản đã xóa vẫn độc lập. |
+| DEP-05 | [Thử phục hồi](../../backend/tests/ws-attempts.integration.mjs) | Chỉ dùng dữ liệu giả. Sao lưu PGlite, dọn trên cụm thử, phục hồi vào cụm khác, so số liệu và đối chiếu đường dẫn với danh sách tệp giả. Thử lại khi kho tệp lỗi, chạy lần hai không dọn trùng. Chưa sao lưu hoặc dọn thật. |
+| DEP-06 | [Render](https://ieltspace.onrender.com/api/health) và [Vercel](https://ieltspace-omega.vercel.app/login) | Đã đặt Health Check Path thành `/api/health` trên dịch vụ ieltspace. Cả hai URL trả 200. Route kiểm tra tiến trình Express, không đo trạng thái cơ sở dữ liệu. |
+| DEP-07 | [Phân công](../../backend/tests/grading-workflow.integration.mjs), [AI](../../backend/tests/ws-attempts.integration.mjs) và [lịch dọn](../../backend/tests/content-cleanup.test.mjs) | Mô phỏng khởi động lại. AI đợi hết thời gian giữ job rồi nhận lại một lần, kết quả cũ không ghi đè. Hai worker phân công xử lý yêu cầu quá hạn, kiểm tra hoàn lượt và thông báo. Tác vụ dọn thử nhận lại việc còn dở ngay lúc khởi động. Không ép dịch vụ thật ngủ hoặc khởi động lại. |
+| DEP-08 | [Xác thực email](../../backend/tests/auth.test.mjs) | Supabase đã bật SMTP riêng. Site URL và redirect đăng nhập, khôi phục trên Vercel có trong cấu hình. Dùng Supabase giả để kiểm tra đăng ký, gửi lại, liên kết khôi phục, phản hồi 202 khi không tìm thấy email, 429 và 503. Không gửi email thật. |
+
+**Số liệu xem trước trên Supabase chính.** Lệnh chỉ đọc đếm được 3 bài hết hạn, 0 bài bỏ dở, 4 bài được bảo vệ, 2 dòng văn bản và 11 tệp ghi âm với tổng dung lượng ghi nhận 978.295 byte. Không có tệp đang chờ xóa lại, job AI cần dọn trong nhóm đến hạn, media bài mẫu hoặc ảnh từ vựng đủ điều kiện dọn. Các con số phản ánh thời điểm kiểm tra. Không chạy lệnh áp dụng hoặc migration trên dự án chính.
+
+**Hồi quy đợt 8.** Backend kiểm tra kiểu và build đạt. PostgreSQL 19 tạm cùng PGlite chạy 216 ca, 215 đạt, 0 lỗi. Bỏ qua một ca JWT và bộ nhớ đệm hồ sơ vì không dùng tài khoản quản lý thật. Frontend đạt 214/214. Cụm PostgreSQL tạm còn 0 người dùng, bộ đề và đối tượng lưu trữ khi dừng.
+
+**Cách tái hiện.** Dùng [quy trình kiểm thử bên dưới](#tài-liệu-và-cách-tái-hiện). Riêng `TEST_EXAM_IMPORT_DATABASE_URL` trỏ đến DB thử với `connection_limit=3`. Với một kết nối, giao dịch nhập Excel chiếm kết nối trong khi kho tệp giả cần ghi vào bảng `storage.objects` nên lần thử đầu hết thời gian chờ. Không thay đổi cấu hình kết nối ứng dụng. Xem thêm [xem trước dữ liệu](../API.md#xem-trước-dữ-liệu-đến-hạn) và [hướng dẫn triển khai](#trien-khai).
+
+### Kiểm tra trước khi commit đợt 8 và 9
+
+Tại thời điểm đối chiếu, `THuong` trên máy và trên GitHub cùng ở `468687b`. Hướng dẫn triển khai ngày 19/12 đã chuyển vào [phần vận hành bản demo](#trien-khai). Bản Word gồm 6 trang. Danh sách kiểm tra bằng `git add --dry-run` có 28 tệp sửa, 3 tệp mới và 1 tệp hướng dẫn đã được gộp. Không có tệp môi trường trong danh sách.
+
+Đã kiểm tra thay đổi so với HEAD, cả 3 tệp mới và các thành phần bên trong tài liệu Word. Đối chiếu với cấu hình cục bộ và các mẫu khóa phổ biến không phát hiện thông tin xác thực thật. Các giá trị đối chiếu trùng trong bộ thử là địa chỉ chuyển hướng localhost. Git không báo lỗi khoảng trắng. Không bật lịch dọn, sửa cấu hình dịch vụ hoặc thay đổi dữ liệu thật trong lần kiểm tra này.
+
+### Rà soát trước khi commit ngày 13/12/2026
 
 Đã gộp biên bản Speaking ngày 13/12 vào báo cáo này và cập nhật bản Word 5 trang. Kiểm tra bằng vùng staging tạm trên nhánh `THuong` từ mốc `3971e4c` bao gồm mã nguồn, kiểm thử, tài liệu, ba migration và ba mẫu Excel. `git diff --cached --check` không báo lỗi. Không có tệp `.env` trong thay đổi. Đã quét cả nội dung Word và Excel, đối chiếu với cấu hình tại máy và không phát hiện khóa thật. Các chuỗi trùng trong bộ thử gồm dữ liệu giả, ảnh mẫu và địa chỉ chuyển hướng cục bộ. Số ca bên dưới thuộc lần kiểm thử hồi quy gần nhất.
+
+<a id="gia-han-ws"></a>
 
 ### Hạn lưu Writing và Speaking 30 ngày · 13/12/2026
 
@@ -262,6 +360,8 @@ Các lần chạy riêng dùng để đối chiếu, không cộng vào tổng. 
 
 #### Phần còn mở
 
+Đợt 8 còn kiểm tra giới hạn đăng nhập trên hai mạng sau khi cập nhật Render và nhận thư qua hộp thư thử được phép. Nếu cần dùng khôi phục mật khẩu ở máy phát triển, bổ sung URL localhost theo [hướng dẫn triển khai](#trien-khai). Giữ ba lịch dọn tắt đến khi có quyết định riêng. Trước lần dọn thật cần kiểm tra khả năng phục hồi cả DB và tệp, rồi xem lại số lượng mới nhất.
+
 - Không có phản hồi thô của lần lỗi cũ để xác định trường sai. Đợt này chưa đo chất lượng Groq hoặc hiệu chuẩn điểm Gemini với giáo viên. Các bài tự tạo dùng để kiểm tra cách trả kết quả.
 
 #### Bước tiếp theo
@@ -324,6 +424,11 @@ Bảng dưới ghi nhận tại cuối đợt 6. Đợt 7 đã xử lý cả b�
 
 ## Standards
 
+### Đợt 9
+
+- [Quy tắc 3 và 4](../RULES.md) yêu cầu kiểm tra thời hạn theo máy chủ và giữ ranh giới phiên. Đã bổ sung kiểm tra qua mốc hết hạn và ngăn gửi lại dưới danh tính khác.
+- [Hợp đồng API](../API.md) trước đây ghi cookie 7 ngày và ảnh từ vựng từ 24 giờ. Đã sửa hướng dẫn theo mã hiện có là 48 giờ kể từ khi làm mới và ảnh hơn 24 giờ. Điều kiện bảo vệ bài ở truy vấn xem trước, nhận lô và worker AI đang khớp nhau. Mã SQL lặp ở ba nơi là điểm cần đối chiếu nếu thay quy tắc sau này.
+
 ### Đợt 6
 
 - R6-03 liên quan BR-PROFILE-001. Chọn theo band tổng làm mất band Part cũ khi có thêm điểm bản chép lời.
@@ -345,6 +450,12 @@ Rà soát theo quy chuẩn ghi nhận ba vấn đề và hai nhận xét cấu t
 
 ## Spec
 
+### Đợt 9
+
+- BR-PROFILE-001 yêu cầu hiện band bài lẻ và để điểm giáo viên đã công bố thay cho AI. Trường điểm toàn kỹ năng có thể trống với bài lẻ. R9-01 dùng phiếu giáo viên cho lịch sử, không đổi cách tính trung bình.
+- BR-CONTENT-002 chặn đọc ngay tại hạn. R9-02 có ca trước hạn khi bắt đầu truy vấn và đúng hạn khi trả kết quả.
+- BR-AUTH-SESSION-001 và AUTH-02 yêu cầu khôi phục đúng phiên. R9-03 đến R9-05 kiểm tra đường lỗi bằng dịch vụ giả. Chưa kiểm tra lại OAuth với tài khoản thật sau các thay đổi này.
+
 ### Đợt 6
 
 - R6-01. [BR-PROFILE-001](../BUSINESS_RULES.md#L42) yêu cầu hiện band phần, nhưng truy vấn dùng loại lượt để suy ra phạm vi mà bỏ qua danh sách phần đã chọn.
@@ -360,7 +471,7 @@ Rà soát theo quy chuẩn ghi nhận ba vấn đề và hai nhận xét cấu t
 
 Rà soát theo yêu cầu ghi nhận ba sai lệch nghiệp vụ và một nhóm tài liệu. Hai sai lệch P1 có thể làm mất điểm hoặc mất Test.
 
-- **P1.** Khi bài hết hạn, điểm AI thiếu band tổng bị xóa. BR-PROFILE-001 yêu cầu tách điểm khỏi nội dung. Cần chạy dọn hai lần, giữ số điểm và bỏ nhận xét cùng dẫn chứng.
+- **P1.** Khi bài hết hạn, điểm AI thiếu band tổng bị xóa. BR-PROFILE-001 yêu cầu tách điểm khỏi nội dung. Cần chạy dọn hai lần và kiểm tra điểm cùng phản hồi theo [quy tắc hiện hành](#luu-ai).
 - **P1.** [deleteTestInTx](../../backend/src/modules/exams/exam-tests.service.ts#L174) đọc thời điểm công khai và số lượt làm trước khi khóa bộ đề. Nếu phải chờ [giao dịch công khai](../../backend/src/modules/exams/exam-skills.service.ts#L338), lệnh xóa vẫn dùng dữ liệu cũ. Cần kiểm lại BR-EXAM-006 sau khi giữ khóa và thử đồng thời.
 - **P2.** [Thao tác xóa](../../backend/src/modules/exams/exam-tests.service.ts#L204) không đánh lại thứ tự. Khi còn Test 1 và 3, [hộp nhập](../../frontend/src/components/exams/WsImportDialog.tsx#L103) và [bộ kiểm tra](../../frontend/src/lib/exams/ws-import.ts#L290) chỉ nhận đến 3, trong khi [backend](../../backend/src/modules/exams/exam-import.service.ts#L151) chỉ cho tạo 4. Đánh số lại trong giao dịch theo BR-EXAM-006.
 - **Tài liệu.** Các ghi chú cũ về AI, trang Khách và nhập đề được cập nhật trong đợt 5 và đợt 6.
@@ -376,3 +487,118 @@ Rà soát theo yêu cầu ghi nhận ba sai lệch nghiệp vụ và một nhóm
 - Frontend chạy từ `frontend` bằng `node --import ../backend/node_modules/tsx/dist/loader.mjs --test --test-concurrency=3 --test-reporter=tap tests/*.test.mjs` sau khi có phụ thuộc của hai ứng dụng.
 - Backend build trước. Dùng PostgreSQL tạm tách biệt có các bảng đề, lượt làm, từ vựng, lượt chấm, trường tài khoản theo migration 24 và bảng giả `storage.objects`. Áp dụng thêm [migration 39](../csdl/39_listening_transcription_jobs.sql) cho ca phiên âm Listening và [migration 40](../csdl/40_teacher_pending_default.sql) cho mặc định nhận bài. Dùng [migration 41](../csdl/41_ws_retention_30_days.sql) để kiểm tra gia hạn Writing và Speaking trên dữ liệu giả. Đặt `TEST_DATABASE_URL` trong môi trường tiến trình trước khi chạy, dùng PostgreSQL thử tại `127.0.0.1`. Hai biến riêng `TEST_EXAM_DETAIL_DATABASE_URL`, `TEST_EXAM_IMPORT_DATABASE_URL` có thể ghi đè cho đúng bộ test. Với ca đọc Landing, trỏ cả `DATABASE_URL` của tiến trình thử vào cùng DB tạm. Các bộ test ghi tự tạo người dùng. Để chạy lại phần Edge quản lý, bổ sung bảng nhật ký, hỗ trợ và thông báo từ SQL 17, 21 và 23 trên DB thử. Đặt `TEST_LANDING_POOL=1`, `TEST_VOCABULARY_DB=1`, `SAMPLE_TEST_PGLITE_MODULE` tới mô-đun PGlite. Tắt các ca gọi nhà cung cấp thật. Chạy `node --import ./node_modules/tsx/dist/loader.mjs --test --test-concurrency=2 --test-reporter=tap` kèm danh sách các tệp test và integration. Không dùng DB chính cho bộ test ghi dữ liệu.
 - Để tái hiện P1-01, trong ca quét hết hạn của [ws-attempts](../../backend/tests/ws-attempts.integration.mjs#L999), kiểm tra thêm `retained_band` trước và sau dọn với `overallBand=null`. Để tái hiện P1-02, giữ khóa bộ đề ở giao dịch A, cập nhật trạng thái và thời điểm công khai, cho giao dịch B gọi xóa, chờ xác nhận B đang đợi khóa rồi commit A. Kiểm tra lại cả Test và kỹ năng sau khi B kết thúc.
+
+<a id="trien-khai"></a>
+
+## Hướng dẫn triển khai và vận hành bản demo
+
+Bản demo đã được chủ dự án triển khai. Trong hướng dẫn bên dưới, thay `ten-web.vercel.app` bằng `ieltspace-omega.vercel.app` và `ten-api.onrender.com` bằng `ieltspace.onrender.com`. Đợt 8 đã đặt Health Check Path trên Render. Không chạy migration trên Supabase chính. Xem [kết quả đợt 8](#dot-8).
+
+Đã kiểm tra nhánh GitHub, lệnh build, biến cấu hình, các đường dẫn đăng nhập và tác vụ nền. Nếu dùng chung Supabase với máy phát triển, backend mới có thể xử lý các yêu cầu chấm và thông báo đang chờ ngay khi khởi động. Dừng backend phát triển khi chuyển sang chạy bản demo chung. Nếu cần thử hoàn toàn độc lập, dùng database, khóa và kho tệp thử riêng.
+
+### 1. Lấy địa chỉ web trên Vercel
+
+1. Vào [Vercel](https://vercel.com/new), đăng nhập bằng GitHub, chọn kho IELTSpace và bấm Import. Kiểm tra nhánh Production là `main`.
+2. Chọn Vite, Root Directory `frontend`, Install Command `npm ci --include=dev`, Build Command `npm run build`, Output Directory `dist`. Giữ [cấu hình chuyển hướng](../../frontend/vercel.json) cho đăng nhập và đặt lại mật khẩu.
+3. Nếu chưa có URL Render, đặt tạm `VITE_API_URL=/api` để bản build đầu tiên không gọi localhost. Deploy để lấy tên miền Production ổn định. Chưa dùng bản này để đăng nhập. Sau bước 2 phải đổi URL và triển khai lại.
+
+### 2. Tạo backend trên Render
+
+Vào [Render](https://dashboard.render.com/), chọn New, Web Service, kết nối cùng kho GitHub. Chọn nhánh `main`, Root Directory `backend`, runtime Node, một instance. Chọn khu vực gần database. Có thể dùng Free khi demo. Đặt Health Check Path `/api/health`.
+
+| Trường | Giá trị |
+|---|---|
+| Build Command | `npm ci --include=dev && npm run prisma:generate && npm run build` |
+| Start Command | `npm start` |
+
+Trong Environment, đặt các biến sau. Render tự cấp `PORT`. Nếu tên miền Render thực tế khác ví dụ, cập nhật callback sau khi dịch vụ được tạo.
+
+```dotenv
+NODE_ENV=production
+NODE_VERSION=24.x
+FRONTEND_ORIGIN=https://ten-web.vercel.app
+AUTH_EMAIL_REDIRECT_URL=https://ten-web.vercel.app/login
+AUTH_GOOGLE_CALLBACK_URL=https://ten-api.onrender.com/api/auth/google/callback
+COOKIE_SAME_SITE=none
+NOTIFICATION_WORKER_ENABLED=true
+GRADING_WORKER_ENABLED=true
+ATTEMPT_CLEANUP_WORKER_ENABLED=false
+SAMPLE_MEDIA_CLEANUP_WORKER_ENABLED=false
+VOCABULARY_IMAGE_CLEANUP_WORKER_ENABLED=false
+```
+
+Chép riêng các giá trị cần thiết từ `backend/.env` vào Render, theo [cấu hình backend](../../backend/src/config.ts). Giữ nguyên tên bucket có dữ liệu và không thêm dấu gạch chéo cuối `FRONTEND_ORIGIN`.
+
+| Chức năng | Biến đưa vào Render |
+|---|---|
+| Database và Auth | `DATABASE_URL`, `DIRECT_URL`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SERVICE_ROLE_KEY` |
+| Đề, bài mẫu và tệp cũ | Giữ các biến `STORAGE_BUCKET_*` đang cấu hình |
+| R2 | `R2_ENDPOINT`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_AVATAR_BUCKET`, `R2_RECORDINGS_BUCKET`, `R2_VOCABULARY_BUCKET` |
+| Chấm AI và phiên âm | `GEMINI_API_KEY` giữ danh sách phân cách bằng dấu phẩy, `GROQ_API_KEY`, `GROQ_API_KEY_PILOT` nếu có. Chép `GEMINI_FEEDBACK_FREE_TIER_CONFIRMED` và `AI_FEEDBACK_GROQ_FREE_TIER_CONFIRMED` theo gói đã xác nhận. Giữ các biến model nếu đang dùng. |
+| Từ điển và ảnh | `MW_LEARNERS_KEY`, `MW_DICTIONARY_KEY`, `MW_DICTIONARY_PRODUCT`, `PIXABAY_API_KEY`, `UNSPLASH_ACCESS_KEY` nếu dùng |
+
+Không đưa `TEST_*`, khóa bí mật hay file môi trường vào Git. Không đưa khóa backend lên frontend. Với database hiện có, giữ URL Session pooler cổng 5432. Không chạy `db push`, reset hoặc migrate từ schema Prisma rút gọn. Xem [quy tắc dự án](../RULES.md) và [các migration](../csdl/README.md).
+
+Tạo dịch vụ, kiểm tra log build và mở `https://ten-api.onrender.com/api/health`. Kết quả mong đợi là `{"status":"ok","service":"ieltspace-backend"}`. Route này chỉ xác nhận Express đang chạy.
+
+### 3. Nối frontend và xác thực
+
+1. Vercel → Project → Settings → Environment Variables → Production. Đổi `VITE_API_URL=https://ten-api.onrender.com/api`. Vào Deployments và Redeploy bản Production. Xác nhận URL trong Network không còn trỏ đến máy phát triển.
+2. Supabase → Authentication → URL Configuration. Đặt Site URL là `https://ten-web.vercel.app`. Thêm từng Redirect URL sau và giữ các URL localhost cần dùng khi phát triển.
+
+```text
+https://ten-web.vercel.app/login
+https://ten-web.vercel.app/reset-password
+https://ten-api.onrender.com/api/auth/google/callback
+```
+
+3. Nếu dùng Google, kiểm tra Authorized redirect URIs trong Google Cloud trùng URL do Supabase hiển thị ở Google provider, dạng `https://<project-ref>.supabase.co/auth/v1/callback`. Sau đó Supabase mới chuyển trình duyệt tới backend. Backend chuyển tiếp về `/auth/callback` trên web.
+4. Nếu dùng email xác nhận hoặc đặt lại mật khẩu cho người ngoài nhóm dự án, kiểm tra SMTP riêng trong Supabase. Kiểm tra cả mẫu email tùy chỉnh nếu còn gắn cứng localhost.
+
+### 4. Quản lý ba lịch dọn dữ liệu
+
+Các lịch chạy trong [tiến trình backend](../../backend/src/server.ts). Khi dùng Render cho buổi báo cáo, chỉ cấu hình trên Web Service chạy backend. Giữ các cờ ở máy phát triển là `false` hoặc không khai báo các biến này. Không đặt các biến này ở Vercel. Không cần tạo lịch trong Supabase.
+
+| Biến môi trường | Công việc | Khoảng nghỉ sau một lượt thành công |
+|---|---|---|
+| `ATTEMPT_CLEANUP_WORKER_ENABLED` | Dọn W/S hết hạn, bài bỏ dở từ 48 giờ và thử lại tệp lỗi. Bảo vệ bài đang chờ hoặc đã phân công. | 1 giờ |
+| `SAMPLE_MEDIA_CLEANUP_WORKER_ENABLED` | Dọn tệp bài mẫu không còn tham chiếu từ bản nháp hoặc bản công bố, thông thường từ 7 ngày. | 24 giờ |
+| `VOCABULARY_IMAGE_CLEANUP_WORKER_ENABLED` | Dọn ảnh từ vựng hơn 24 giờ không còn tham chiếu. | 1 giờ |
+
+**Cả ba lịch hiện giữ tắt.** Trước khi cho phép xóa thật, kiểm tra khả năng khôi phục PostgreSQL và cả kho tệp. Sau khi build backend, chạy `npm run cleanup:preview` với đúng DB cần kiểm tra để xem số lượng mới nhất. Lệnh chỉ đọc này không bật lịch.
+
+Khi chủ dự án quyết định bật, vào Render, chọn dịch vụ `ieltspace`, mở Environment rồi Edit. Chỉ đổi biến cần dùng thành `true` và chọn [Save and deploy](https://render.com/docs/configure-environment-variables). [Worker](../../backend/src/jobs/cleanup-worker.ts) bắt đầu lượt đầu ngay khi tiến trình khởi động và có thể xóa thật lúc đó. Kiểm tra dòng `Content cleanup workers:` trong Logs. Để tắt, đổi về `false` rồi triển khai lại. Khi cả ba tắt, log ghi `Content cleanup workers: disabled`. Thao tác tắt không khôi phục dữ liệu đã xóa. Khi Render Free ngủ, lịch tạm dừng.
+
+### Kết quả kiểm tra bản demo
+
+| Kiểm tra | Môi trường | Kết quả ghi nhận |
+|---|---|---|
+| Sau khi triển khai lại | Vercel và Render | Trang chủ HTTP 200, bản JavaScript dùng `https://ieltspace.onrender.com/api`. Health trả 200. OPTIONS cho login và refresh trả 204 với đúng origin và cho phép cookie. |
+| Đối chiếu dữ liệu | Supabase chính, chỉ đọc | Auth health trả 200. API trả đúng một bộ đề có mã khớp dữ liệu đã công bố trong PostgreSQL và bốn mục luyện Writing. Các phép kiểm tra này chưa chứng minh phiên cá nhân được giữ sau F5. |
+| Google OAuth trước bản sửa | Vercel và Render | Edge hiển thị lỗi sau khi quay về trang đăng nhập. Bước bắt đầu trả HTTP 200 và đúng callback Render. Cookie PKCE vẫn là Lax trong khi cookie phiên được cấu hình None. Giao diện xóa mã lỗi khỏi URL sau khi đọc nên không xác định được mã của lần đăng nhập thật. |
+| Google OAuth sau bản sửa | Backend, Edge trên hai site thử | Đổi [cookie PKCE](../../backend/src/lib/supabase-oauth.ts) sang None khi COOKIE_SAME_SITE=none. Giữ HttpOnly, Secure trên production, hạn 10 phút và phạm vi /api/auth/google. Với Supabase và người dùng giả, Lax dẫn tới invalid_oauth_callback. None trả 200 khi khôi phục phiên và tiếp tục trả 200 sau hai lần tải lại. |
+| Hồi quy | Node.js | [Ca khác site](../../backend/tests/google-cookie.test.mjs) thất bại trước khi sửa và đạt sau sửa. Typecheck và build backend đạt. Bốn ca backend và năm ca liên kết xác thực frontend đạt. |
+| Nhánh triển khai | Render, Edge | Dashboard ghi nhận commit thành công gần nhất `4c28b87` trên `main`. Chủ dự án xác nhận đã đăng nhập Google được. |
+| Health Check | Render | Đã lưu [đường dẫn kiểm tra](https://ieltspace.onrender.com/api/health). API và trang đăng nhập Vercel trả HTTP 200. |
+| Email | Supabase, chỉ đọc | Đã bật SMTP riêng. Site URL là Vercel, đã có hai URL đăng nhập và đặt lại mật khẩu trên Vercel cùng callback Google trên Render. Hộp thư thật chưa được kiểm tra. |
+| Build và cấu hình | Mã nguồn | Đã đối chiếu [frontend](../../frontend/package.json), [backend](../../backend/package.json), [API](../../backend/src/routes.ts), [worker](../../backend/src/server.ts) và [cookie](../../backend/src/modules/auth/session-cookie.ts). Các thay đổi mã nguồn đợt 8 chưa lên hosting. |
+| Lưu bài và chấm | [Mốc gia hạn 13/12](#gia-han-ws) | Báo cáo ghi nhận migration 39–41 đã áp dụng. Chưa truy vấn lại DB trong lần hướng dẫn này. |
+
+### Điều kiện vận hành và các giới hạn
+
+- Kiểm tra F5 với tài khoản thử trên tên miền thật. Nếu cần khôi phục mật khẩu ở máy phát triển, bổ sung `http://localhost:3000/reset-password` vào Redirect URLs. Địa chỉ này chưa có khi kiểm tra. Giữ nguyên các URL của bản demo.
+- Giữ tắt cả ba lịch dọn. Sau khi build backend, `npm run cleanup:preview` chỉ thống kê, không cần bật lịch. Xem [ý nghĩa các trường](../API.md#xem-trước-dữ-liệu-đến-hạn).
+
+- [Render Free](https://render.com/docs/free) ngủ sau 15 phút không có truy cập đến. Khi dịch vụ ngủ, việc phân công, chấm AI, xử lý hết giờ và gửi thông báo có thể trễ. Chọn dịch vụ chạy liên tục khi sử dụng thường xuyên.
+- Trên hai miền khác nhau, trình duyệt có thể [chặn cookie bên thứ ba](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Cookies). Nếu F5 mất phiên, kiểm tra cookie và yêu cầu refresh. Nên dùng hai tên miền con HTTPS cùng miền gốc khi có tên miền riêng, đổi `COOKIE_SAME_SITE=lax` và cập nhật toàn bộ URL tương ứng.
+- [Express sau proxy](https://expressjs.com/en/guide/behind-proxies/) cần nhận đúng IP khách để giới hạn theo IP hoạt động. Bản sửa đợt 8 chỉ tin một bước chuyển tiếp khi `NODE_ENV=production` và `RENDER=true`. Sau khi cập nhật mã lên hosting, kiểm tra giới hạn từ hai mạng khác nhau. Nếu thêm proxy, kiểm tra lại số bước trước khi đổi cấu hình.
+
+### Trình tự nghiệm thu sau khi cập nhật
+
+1. Dùng tài khoản thử để kiểm tra đăng nhập, tải lại trang, đăng xuất, khôi phục mật khẩu và đăng nhập Google. Thử với trình duyệt chặn cookie bên thứ ba.
+2. Mở đề, nghe Listening, làm Reading, lưu Writing, ghi âm và nghe lại Speaking. Kiểm tra ảnh và âm thanh sau F5.
+3. Dùng bài tự tạo để kiểm tra chấm AI, gửi giáo viên, phân công, lưu nháp và công bố. Xác nhận mỗi yêu cầu mới trừ đúng một lượt. Kiểm tra phiên âm, điểm và thông báo sau F5.
+
+### Tài liệu triển khai
+
+Xem [Vercel monorepo](https://vercel.com/docs/monorepos), [Render Web Service](https://render.com/docs/web-services), [Supabase pooler](https://supabase.com/docs/guides/database/connecting-to-postgres), [Redirect URLs](https://supabase.com/docs/guides/auth/redirect-urls), [Google OAuth](https://supabase.com/docs/guides/auth/social-sign-in/auth-google) và [SMTP](https://supabase.com/docs/guides/auth/auth-smtp).

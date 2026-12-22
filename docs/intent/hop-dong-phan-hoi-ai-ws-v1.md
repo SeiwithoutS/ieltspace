@@ -14,7 +14,8 @@ Ngày 06/12/2026 · AI-WS-01 và AI-WS-02. Hợp đồng có schema kiểm đư�
 | `jobId`, `updatedAt` | Mã job và thời điểm trạng thái đổi theo UTC. `NOT_REQUESTED` có `jobId: null` và bỏ `updatedAt`. |
 | `status` | `NOT_REQUESTED`, `QUEUED`, `PROCESSING`, `RETRY_SCHEDULED`, `COMPLETED`, `INSUFFICIENT_EVIDENCE`, `FAILED` hoặc `EXPIRED`. |
 | `result` | Có ở `COMPLETED` và `INSUFFICIENT_EVIDENCE`. Ca thứ hai có thể trả `null` hoặc phần nhận xét còn căn cứ. `SPEAKING_RETRANSCRIPTION` trả `null` ở cả hai trạng thái và đưa nội dung vào `transcripts`. `EXPIRED` bỏ `result`, `transcripts` và `previousTranscript`. |
-| `retainedScores` | Chỉ có thể xuất hiện khi `EXPIRED` và còn điểm được phép giữ. Gồm `overallBand` và `groups` với `sectionNumber`, `band`, `criteria` chỉ chứa `code`, `score`. Điểm chưa có vẫn là `null`. Không trả nội dung bài hay nhận xét. |
+| `retainedScores` | Chỉ có thể xuất hiện khi `EXPIRED` và còn điểm được phép giữ. Gồm `overallBand` và `groups` với `sectionNumber`, `band`, `criteria` chỉ chứa `code`, `score`. Điểm chưa có vẫn là `null`. Không chứa nội dung bài hay nhận xét. |
+| `retainedFeedback` | Tùy chọn khi `EXPIRED`. Chủ bài xem lại `overallBand`, `summary`, `nextSteps` và `groups` theo cấu trúc kết quả, gồm cả `questionComments` nếu có. Chỉ giữ dẫn chứng `WRITING_QUOTE` hoặc `TRANSCRIPT_QUOTE` nguyên văn. Không trả toàn văn, tệp hoặc mốc nghe. Có thể có nhận xét dù chưa có điểm. |
 | `transcripts` | Nguồn và trạng thái theo câu Speaking. Job `SPEAKING_TRANSCRIPT` mới trả thêm `text` và `revision` cho dòng `FINAL`. Bản chép lời có thể xuất hiện từ khi đang chấm và giữ lại nếu thử lại hoặc thất bại. |
 | `previousTranscript` | Nhận xét bản chép lời và nguồn theo câu đã lưu trong một số job `SPEAKING_AUDIO` cũ. |
 | `result.azureAudio` | Dùng cho `SPEAKING_AZURE`. Mỗi mục `clips` có mã câu, revision, mốc nghe và hai số `pronunciation`, `fluency` trên thang 100. `overallBand` là `null`, `groups` rỗng. |

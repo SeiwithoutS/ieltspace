@@ -1,3 +1,4 @@
+import { retainedBandOnExpiry } from './ai-feedback-retention.js';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../../lib/prisma.js';
@@ -5,7 +6,7 @@ import { lockAccountWrites } from '../../shared/account-write-lock.js';
 import { HttpError } from '../../utils/http.js';
 import { readWritingTexts, type WritingTextRecord } from '../attempts/attempts.repository.js';
 import { readWsSections } from '../attempts/attempts.schemas.js';
-import { aiFeedbackModeSchema, aiFeedbackResponseSchema, aiFeedbackResultSchema, speakingTranscriptsSchema,
+import { aiFeedbackModeSchema, aiFeedbackResponseSchema, aiFeedbackResultSchema, retainedFeedbackSchema, speakingTranscriptsSchema,
   isTranscriptScore, type AiFeedbackResponse, type SpeakingTranscripts } from './ai-feedback-contract.js';
 import { claimGradingCredit } from './grading-credits.js';
 import { assembleWritingTasks, type DownloadWritingImage, type WritingExamSection } from './writing-feedback-input.js';
@@ -23,24 +24,6 @@ type Job = { id: string; skillAttemptId: string; examSkillId: string; rubricRule
   status: Submitted['status']; details: Record<string, unknown>; updatedAt: Date; revision: number; leaseUntil: Date | null;
   previousTranscript: unknown; transcriptRows: unknown };
 type Client = Pick<typeof prisma, '$queryRaw' | '$executeRaw'>;
-
-// Giữ số điểm khi xóa nội dung, kể cả bài lẻ và bản chép lời của lần chấm cũ.
-export const retainedBandOnExpiry = Prisma.sql`COALESCE((
-  SELECT jsonb_build_object('at', j.updated_at, 'overallBand', result->'overallBand',
-    'groups', COALESCE((SELECT jsonb_agg(jsonb_build_object(
-      'sectionNumber', g->'sectionNumber', 'band', g->'band',
-      'criteria', COALESCE((SELECT jsonb_agg(jsonb_build_object('code', c->'code', 'score', c->'score'))
-        FROM jsonb_array_elements(g->'criteria') c), '[]'::jsonb)))
-      FROM jsonb_array_elements(result->'groups') g), '[]'::jsonb))
-  FROM (VALUES
-    (1, CASE WHEN j.status IN ('COMPLETED','INSUFFICIENT_EVIDENCE') THEN j.details->'result' END),
-    (2, j.previous_transcript->'result')
-  ) AS candidates(priority, result)
-  WHERE jsonb_typeof(result->'overallBand')='number'
-    OR jsonb_path_exists(result, '$.groups[*].band ? (@.type() == "number")')
-    OR jsonb_path_exists(result, '$.groups[*].criteria[*].score ? (@.type() == "number")')
-  ORDER BY priority LIMIT 1
-), j.retained_band)`;
 
 const jobColumns = Prisma.sql`id, skill_attempt_id AS "skillAttemptId", exam_skill_id AS "examSkillId", rubric_rule_id AS "rubricRuleId",
   mode, sections, status, details, updated_at AS "updatedAt", revision, lease_until AS "leaseUntil",
@@ -211,11 +194,15 @@ export function createAiFeedbackService(db: typeof prisma = prisma, clock = () =
           if (job.examSkillId !== attempt.examSkillId) throw missing();
           if (available && job.status !== 'EXPIRED') return response(job);
           if (attempt.status !== 'COMPLETED') return response(job, { status: 'EXPIRED' });
-          // Trước và sau khi worker dọn, chủ bài chỉ nhận các trường điểm đã lọc.
-          const [row] = await tx.$queryRaw<{ scores: unknown }[]>`
-            SELECT (${retainedBandOnExpiry}) - 'at' AS scores FROM public.ai_feedback_jobs j
+          // Trước và sau khi worker dọn, chủ bài nhận cùng một bản kết quả đã lọc.
+          const [row] = await tx.$queryRaw<{ retained: Record<string, unknown> | null }[]>`
+            SELECT (${retainedBandOnExpiry}) - 'at' AS retained FROM public.ai_feedback_jobs j
             WHERE j.id=${job.id}::uuid AND j.skill_attempt_id=${attempt.id}::uuid`;
-          return response(job, { status: 'EXPIRED', ...(row?.scores ? { retainedScores: row.scores } : {}) });
+          if (!row?.retained) return response(job, { status: 'EXPIRED' });
+          const { feedback, ...scores } = row.retained;
+          const retained = retainedFeedbackSchema.safeParse(feedback);
+          return response(job, { status: 'EXPIRED', ...(scores.groups ? { retainedScores: scores } : {}),
+            ...(retained.success ? { retainedFeedback: retained.data } : {}) });
         }
         if (attempt.status !== 'COMPLETED') throw new HttpError(409, 'ATTEMPT_NOT_COMPLETED', 'Hãy hoàn thành và lưu bài trước khi gửi chấm AI.');
         if (!available) throw expired();

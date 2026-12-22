@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 import { useSyncExternalStore } from 'react';
 import { rememberGoogleSupport } from '../reports/support-navigation';
 import { clearAttemptLocalData } from '../attempts/attempt-storage';
@@ -24,7 +25,7 @@ let snapshot:{user:AuthUser|null;ready:boolean;error:string}={user,ready,error:'
 function publish(error='') { snapshot={user,ready,error}; listeners.forEach(fn=>fn()); window.dispatchEvent(new Event('ieltspace-account-change')); }
 export function getAuthUser(){return user;}
 export function useAuth(){return useSyncExternalStore(fn=>{listeners.add(fn);return ()=>{listeners.delete(fn);};},()=>snapshot);}
-const base=((import.meta as any).env?.VITE_API_URL || 'http://localhost:3001/api').replace(/\/$/, '');
+const base=(import.meta.env.VITE_API_URL || 'http://localhost:3001/api').replace(/\/$/, '');
 async function request(path:string,body?:unknown,token?:string){
  const headers: Record<string, string> = {'Content-Type':'application/json'};
  if (token) headers.Authorization = `Bearer ${token}`;
@@ -37,7 +38,7 @@ function scheduleRefresh() {
  clearTimeout(timer);
  if (user && !signingOut) timer = setTimeout(() => { void refresh().catch(() => {}); }, Math.max(1000, refreshAt - Date.now()));
 }
-function accept(data:any){user=data.user;accessToken=data.session.accessToken;ready=true;publish();refreshAt=Date.now()+(data.session.expiresIn-60)*1000;scheduleRefresh();}
+function accept(data:{user:AuthUser;session:{accessToken:string;expiresIn:number}}){user=data.user;accessToken=data.session.accessToken;ready=true;publish();refreshAt=Date.now()+(data.session.expiresIn-60)*1000;scheduleRefresh();}
 let sessionRevision = 0;
 
 function clearSession() {

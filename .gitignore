@@ -19,7 +19,7 @@ coverage/
 .idea/
 .vscode/
 .vercel/
-/_local/
+_local/
 /.agents/
 .cache/
 .temp/

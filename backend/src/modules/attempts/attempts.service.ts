@@ -63,6 +63,16 @@ export function createAttemptsService({ repo, storage, clock = () => new Date(),
     return attempt;
   }
 
+  // Quá cả ân hạn thì nộp tại mốc hết giờ như Listening/Reading (BR-ATTEMPT-001), hạn lưu tính từ mốc đó.
+  function finish(a: AttemptRecord, now: Date) {
+    const late = a.deadlineAt && now.getTime() > a.deadlineAt.getTime() + DEADLINE_GRACE_SECONDS * 1000;
+    const completedAt = late ? a.deadlineAt! : now;
+    const durationSeconds = Math.max(0, Math.floor((Math.min(completedAt.getTime(), a.deadlineAt?.getTime() ?? Infinity)
+      - a.startedAt.getTime()) / 1000));
+    const contentExpiresAt = new Date(completedAt.getTime() + CONTENT_RETENTION_DAYS * DAY_MS);
+    return repo.completeAttempt({ attempt: a, completedAt, durationSeconds, contentExpiresAt });
+  }
+
   function attemptView(a: AttemptRecord) {
     return { id: a.id, status: a.status, startedAt: a.startedAt.toISOString(), deadlineAt: a.deadlineAt?.toISOString() ?? null };
   }
@@ -118,6 +128,15 @@ export function createAttemptsService({ repo, storage, clock = () => new Date(),
   }
 
   return {
+    // Worker: tự nộp phần đã lưu của lượt W/S quá hạn và hết ân hạn tải bản ghi.
+    async finalizeExpired() {
+      const now = clock();
+      const due = await repo.listOverdue(new Date(now.getTime() - DEADLINE_GRACE_SECONDS * 1000), 100);
+      let failed = 0;
+      for (const attempt of due) await finish(attempt, now).catch(() => { failed++; });
+      return { failed };
+    },
+
     async getSpeakingContent(examSkillId: string, ownerAttempt?: { userId: string; id: string }) {
       if (ownerAttempt) {
         const attempt = await ownedAttempt(ownerAttempt.userId, ownerAttempt.id);
@@ -326,16 +345,9 @@ export function createAttemptsService({ repo, storage, clock = () => new Date(),
       });
       if (a.status === 'COMPLETED') return summary(a);
       if (a.status !== 'IN_PROGRESS') throw new HttpError(409, 'ATTEMPT_NOT_ACTIVE', 'Lượt làm bài đã bị hủy.');
-      const completedAt = clock();
-      // Thời gian làm do máy chủ tính từ started_at; elapsedSeconds của client chỉ để tham chiếu, không được tin
-      // (khai nhiều hơn thực tế hay ít hơn đều không đổi kết quả). Không vượt quá hạn của lượt có giới hạn.
+      // Thời gian làm do máy chủ tính từ started_at; elapsedSeconds của client chỉ để tham chiếu, không được tin.
       void input.elapsedSeconds;
-      let durationSeconds = Math.max(0, Math.floor((completedAt.getTime() - a.startedAt.getTime()) / 1000));
-      if (a.deadlineAt) {
-        durationSeconds = Math.min(durationSeconds, Math.floor((a.deadlineAt.getTime() - a.startedAt.getTime()) / 1000));
-      }
-      const contentExpiresAt = new Date(completedAt.getTime() + CONTENT_RETENTION_DAYS * DAY_MS);
-      const done = await repo.completeAttempt({ attempt: a, completedAt, durationSeconds, contentExpiresAt });
+      const done = await finish(a, clock());
       if (!done || done.status !== 'COMPLETED') throw new HttpError(409, 'ATTEMPT_NOT_ACTIVE', 'Lượt làm bài không còn hoạt động.');
       // Nếu lần gọi khác hoàn thành trước, done mang giá trị của lần đó (idempotent).
       return summary(done);

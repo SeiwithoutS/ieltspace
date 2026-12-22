@@ -30,7 +30,7 @@ const jobColumns = Prisma.sql`id, skill_attempt_id AS "skillAttemptId", exam_ski
   previous_transcript AS "previousTranscript", transcript_rows AS "transcriptRows"`;
 const missing = () => new HttpError(404, 'ATTEMPT_NOT_FOUND', 'Không tìm thấy lượt luyện.');
 const expired = () => new HttpError(410, 'CONTENT_EXPIRED', 'Bài đã hết hạn lưu.');
-const retryableWritingFailures = new Set<unknown>([
+const retryableFailures = new Set<unknown>([
   'BUDGET_EXHAUSTED', 'PROVIDER_UNAVAILABLE', 'QUOTA_LIMIT', 'TEMPORARY_UNAVAILABLE', 'INVALID_PROVIDER_RESPONSE',
 ]);
 
@@ -106,8 +106,8 @@ function response(job: Job, update?: Record<string, unknown>, updatedAt = job.up
     ...(job.previousTranscript ? { previousTranscript: job.previousTranscript } : {}),
     ...(job.transcriptRows ? { transcripts: job.transcriptRows } : {}) };
   if (update.status === 'FAILED') {
-    if (job.mode === 'WRITING_TEXT') update = { ...update, retryable: retryableWritingFailures.has(update.reason) };
-    if (job.mode === 'SPEAKING_TRANSCRIPT') update = { ...update, retryable: update.reason === 'INVALID_PROVIDER_RESPONSE' };
+    if (job.mode === 'WRITING_TEXT') update = { ...update, retryable: retryableFailures.has(update.reason) };
+    if (job.mode === 'SPEAKING_TRANSCRIPT') update = { ...update, retryable: retryableFailures.has(update.reason) };
   }
   return aiFeedbackResponseSchema.parse({ ...update, ...base(job.skillAttemptId, job.mode, job.sections),
     jobId: job.id, updatedAt: updatedAt.toISOString() }) as Submitted;

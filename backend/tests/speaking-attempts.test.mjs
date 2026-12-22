@@ -89,6 +89,7 @@ function fakeRepo() {
       return a;
     },
     async hasGradingRequest(id) { return s.gradingFor.has(id); },
+    async listOverdue(cutoff) { return [...s.attempts.values()].filter((a) => a.status === 'IN_PROGRESS' && a.deadlineAt && a.deadlineAt <= cutoff); },
     async deleteAttempt(a) {
       if (s.attempts.get(a.id)?.status === 'COMPLETED') return { deleted: false, paths: [], reason: 'COMPLETED' };
       if (s.gradingFor.has(a.id)) return { deleted: false, paths: [], reason: 'SUBMITTED' };
@@ -347,7 +348,25 @@ test('hoàn thành sau hạn: thời gian bị chặn ở mức giới hạn c�
   const ctx = setup();
   const { body } = await create(ctx.service);
   advance(ctx, 40 * MIN);
-  assert.equal((await ctx.service.completeAttempt(U1, body.id, { elapsedSeconds: 1, reason: 'TIME_UP' })).durationSeconds, 900);
+  const done = await ctx.service.completeAttempt(U1, body.id, { elapsedSeconds: 1, reason: 'TIME_UP' });
+  assert.equal(done.durationSeconds, 900);
+  assert.equal(done.completedAt, body.deadlineAt); // nộp tại mốc hết giờ như L/R
+});
+
+test('worker tự nộp lượt quá hạn sau ân hạn, giữ lượt còn giờ và lượt không giới hạn', async () => {
+  const ctx = setup();
+  const { body } = await create(ctx.service);
+  const { body: open } = await create(ctx.service, { clientAttemptId: '33333333-3333-4333-8333-333333333333', mode: 'PRACTICE', limitMinutes: null });
+  advance(ctx, 15 * MIN + 60_000); // quá hạn nhưng còn ân hạn tải bản ghi
+  assert.deepEqual(await ctx.service.finalizeExpired(), { failed: 0 });
+  assert.equal(ctx.repo.s.attempts.get(body.id).status, 'IN_PROGRESS');
+  advance(ctx, 2 * MIN);
+  assert.deepEqual(await ctx.service.finalizeExpired(), { failed: 0 });
+  const done = ctx.repo.s.attempts.get(body.id);
+  assert.equal(done.status, 'COMPLETED');
+  assert.equal(done.completedAt.toISOString(), body.deadlineAt);
+  assert.equal(done.durationSeconds, 900);
+  assert.equal(ctx.repo.s.attempts.get(open.id).status, 'IN_PROGRESS');
 });
 
 test('sau hoàn thành: Thi thật chỉ xác nhận hàng đã đăng ký, trong cửa sổ ngắn', async () => {
@@ -586,7 +605,9 @@ test('Writing: quá hạn + ân hạn thì 409; hoàn thành ghi hạn 30 ngày,
   assert.equal(await code(ctx.service.putWritingText(U1, body.id, 'task1', { text: 'late' })), '409:ATTEMPT_TIME_EXPIRED');
   const done = await ctx.service.completeAttempt(U1, body.id, { elapsedSeconds: 1, reason: 'TIME_UP' });
   assert.equal(done.durationSeconds, 3600);
-  assert.equal(done.contentExpiresAt, new Date(ctx.clock.now.getTime() + 30 * DAY).toISOString());
+  // Quá ân hạn: nộp tại mốc hết giờ, hạn lưu tính từ mốc đó.
+  assert.equal(done.completedAt, body.deadlineAt);
+  assert.equal(done.contentExpiresAt, new Date(Date.parse(body.deadlineAt) + 30 * DAY).toISOString());
   assert.equal(await code(ctx.service.putWritingText(U1, body.id, 'task1', { text: 'after' })), '409:ATTEMPT_NOT_ACTIVE');
   assert.equal((await ctx.service.getWritingText(U1, body.id, 'task1')).text, 'still ok in grace');
   assert.equal(ctx.repo.s.gradingFor.size, 0);

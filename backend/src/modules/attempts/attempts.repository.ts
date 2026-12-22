@@ -129,6 +129,8 @@ export type AttemptsRepository = {
   // đường dẫn; (2) service xóa file rồi gọi clearDeletedPaths. Xóa file lỗi thì audio_path còn nguyên để lần sau thử lại.
   claimExpiredContent(now: Date, limit: number): Promise<ExpiredAttempt[]>;
   claimStaleInProgress(olderThan: Date, now: Date, limit: number): Promise<ExpiredAttempt[]>;
+  // Lượt W/S đang làm đã quá hạn (deadline_at <= cutoff) để worker tự nộp.
+  listOverdue(cutoff: Date, limit: number): Promise<AttemptRecord[]>;
   // Hàng DELETED còn audio_path (lần xóa file trước bị lỗi).
   listPendingFileDeletes(limit: number): Promise<ExpiredAttempt[]>;
   clearDeletedPaths(skillAttemptId: string, paths: string[]): Promise<void>;
@@ -401,6 +403,14 @@ export function createAttemptsRepository(db: typeof prisma = prisma): AttemptsRe
         }
         return getById(tx, attempt.id);
       });
+    },
+
+    async listOverdue(cutoff, limit) {
+      const rows = await db.$queryRaw<AttemptRow[]>`
+        SELECT ${attemptColumns} FROM ${attemptFrom}
+        WHERE sa.status = 'IN_PROGRESS' AND sa.deadline_at <= ${cutoff}::timestamptz
+        ORDER BY sa.deadline_at, sa.id LIMIT ${limit}`;
+      return rows.map(toAttempt);
     },
 
     async hasGradingRequest(skillAttemptId) {

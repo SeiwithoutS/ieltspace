@@ -1,5 +1,5 @@
 import type { Word } from "../../data/vocabulary";
-import { cefrTags, isCefrTag } from "./cefr";
+import { cefrTags, isCefrTag } from "./cefr.ts";
 
 const columnNames = {
   word: ["từ"],
